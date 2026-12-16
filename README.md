@@ -871,7 +871,9 @@ The rejections are the server's three `422`s, verbatim, on both worker routes:
 | **Non-empty** metadata sent to a team whose card declares no `metadata_type` | `this team declares no metadata contract, so metadata cannot be supplied` |
 | Body fails the declared schema | `metadata field '<field>' is invalid: <reason>` |
 
-An **empty document is not an errorAn **absent or empty document is validated as `{}`** when the card declares a `metadata_type`: the type's defaults land, and a required field is enforced with the same `422` as a body that leaves it out. A card that declares no `metadata_type` accepts only an absent or empty document, and stores `null`.own or deleted `team_id`. Lifecycle failures map through the module's shared error mapper (`404` for not-found/deleted, `409` otherwise); the validation `422`s deliberately bypass it, since its string match would report a validation failure as a conflict.
+An **absent or empty document is validated as `{}`** when the card declares a `metadata_type`: the type's defaults land, and a required field is enforced with the same `422` as a body that leaves it out. A card that declares no `metadata_type` accepts only an absent or empty document, and stores `null`.
+
+`PATCH` answers `404` for an unknown or deleted `team_id`. Lifecycle failures map through the module's shared error mapper (`404` for not-found/deleted, `409` otherwise); the validation `422`s deliberately bypass it, since its string match would report a validation failure as a conflict.
 
 ### Authentication contract & enforcement
 
