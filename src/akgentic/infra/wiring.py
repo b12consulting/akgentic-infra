@@ -15,6 +15,9 @@ from akgentic.infra.adapters.shared.channel_dispatcher import ChannelDispatcher
 from akgentic.infra.adapters.shared.channel_parser_registry import ChannelParserRegistry
 from akgentic.infra.adapters.shared.event_stream_subscriber import EventStreamSubscriber
 from akgentic.infra.adapters.shared.owner_or_admin_policy import OwnerOrAdminPolicy
+from akgentic.infra.adapters.shared.runtime_cache_eviction_subscriber import (
+    RuntimeCacheEvictionSubscriber,
+)
 from akgentic.infra.adapters.shared.telemetry_subscriber import TelemetrySubscriber
 from akgentic.infra.adapters.shared.workspace_deletion_mode import workspace_deletion_policy_for
 from akgentic.infra.persistence import build_stores
@@ -93,6 +96,8 @@ def wire_community(
     catalog = Catalog(repository=stores.catalog_repository)
     service_registry = NullServiceRegistry()
     event_stream = LocalEventStream()
+    # One cache instance: the eviction subscriber below and the container share it.
+    runtime_cache = LocalRuntimeCache()
 
     # Worker runtime — the in-process actor layer that runs the teams.
     actor_system = ActorSystem()
@@ -104,6 +109,7 @@ def wire_community(
     shared_subscribers: list[EventSubscriber] = [
         TelemetrySubscriber(),
         EventStreamSubscriber(event_stream=event_stream),
+        RuntimeCacheEvictionSubscriber(runtime_cache),
         ChannelDispatcher(
             adapters=channel_parser_registry.get_adapters(),
             registry=channel_registry,
@@ -119,7 +125,6 @@ def wire_community(
     # Worker-side handles — local adapters wrapping the embedded TeamManager.
     placement = LocalPlacement(team_manager, service_registry)
     worker_handle = LocalWorkerHandle(team_manager, service_registry, actor_system)
-    runtime_cache = LocalRuntimeCache()
     runtime_cache.warm(worker_handle, event_store, placement)
 
     resolved_team_access_policy = (

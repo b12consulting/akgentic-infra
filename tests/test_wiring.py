@@ -23,6 +23,9 @@ from akgentic.infra.adapters.shared.channel_parser_registry import ChannelConfig
 from akgentic.infra.adapters.shared.event_stream_subscriber import EventStreamSubscriber
 from akgentic.infra.adapters.shared.keep_every_tree_policy import KeepEveryTreePolicy
 from akgentic.infra.adapters.shared.owner_or_admin_policy import OwnerOrAdminPolicy
+from akgentic.infra.adapters.shared.runtime_cache_eviction_subscriber import (
+    RuntimeCacheEvictionSubscriber,
+)
 from akgentic.infra.adapters.shared.team_tree_only_policy import TeamTreeOnlyPolicy
 from akgentic.infra.adapters.shared.telegram_adapter import TelegramChannelAdapter
 from akgentic.infra.adapters.shared.telemetry_subscriber import TelemetrySubscriber
@@ -213,6 +216,39 @@ class TestWireCommunityEventStream:
         subscribers = services.team_manager._shared_subscribers
         has_event_stream_sub = any(isinstance(s, EventStreamSubscriber) for s in subscribers)
         assert has_event_stream_sub
+
+
+class TestWireCommunityRuntimeCacheEviction:
+    """A team stopped outside ``TeamService`` leaves the cache the services read."""
+
+    @pytest.fixture()
+    def services(self, tmp_path: Path) -> Generator[CommunityServices, None, None]:
+        settings = CommunitySettings(
+            workspaces_root=tmp_path / "workspaces",
+            event_store_path=tmp_path / "event_store",
+            catalog_path=tmp_path / "catalog",
+        )
+        svc = wire_community(settings)
+        yield svc
+        svc.team_manager._actor_system.shutdown(timeout=5)
+
+    def test_eviction_subscriber_is_bound_to_the_services_cache(
+        self, services: CommunityServices
+    ) -> None:
+        """Exactly one eviction subscriber, on the very cache ``TeamService`` reads.
+
+        Identity, not equality: a second ``LocalRuntimeCache`` for the container
+        slot would leave the subscriber evicting from a cache nobody reads.
+        """
+        evictors = [
+            s
+            for s in services.team_manager._shared_subscribers
+            if isinstance(s, RuntimeCacheEvictionSubscriber)
+        ]
+        assert len(evictors) == 1
+        assert services.team_service is not None
+        assert evictors[0]._runtime_cache is services.runtime_cache
+        assert evictors[0]._runtime_cache is services.team_service._cache
 
 
 class TestWireCommunityTeamService:
