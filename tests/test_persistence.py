@@ -768,8 +768,8 @@ class TestWireCommunityOverrides:
 class TestWireCommunityOnPostgresBindsInTheDatabase:
     """Community on ``postgres``: the bindings live in the database, one instance serves both legs.
 
-    The event store and catalog are injected so ``LocalRuntimeCache.warm`` stays
-    off the database; the registry is still built from the backend's builder.
+    The event store and catalog are injected so the test needs no database for
+    them; the registry is still built from the backend's builder.
     """
 
     @pytest.fixture(autouse=True)

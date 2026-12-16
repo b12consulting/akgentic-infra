@@ -26,8 +26,9 @@ class LocalRuntimeCache(RuntimeCache):
     ghost handles (stale ``TeamHandle`` proxies that point to dead actors).
     Teams are added only after successful creation or resumption.
 
-    Call ``warm()`` after construction to auto-restore teams that were
-    running before a server restart (community tier only).
+    ``warm()`` auto-restores teams that were running before a server restart
+    (community tier only). ``RestoreRunningTeamsModule`` calls it at app
+    lifespan startup; wiring does not.
     """
 
     def __init__(self) -> None:

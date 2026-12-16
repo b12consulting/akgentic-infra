@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from akgentic.core.messages import Message
 from akgentic.team.manager import TeamManager
 from akgentic.team.models import DeleteMode, Process, TeamStatus
 from akgentic.team.ports import NullServiceRegistry, ServiceRegistry
@@ -304,6 +306,58 @@ class TestWireCommunityDropsTelemetryField:
             )
         finally:
             services.team_manager._actor_system.shutdown(timeout=5)
+
+
+class RecordingTelemetrySubscriber:
+    """Client-shaped telemetry subscriber: an ``EventSubscriber`` that records the hooks."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def set_restoring(self, team_id: uuid.UUID, restoring: bool) -> None:  # noqa: FBT001
+        self.calls.append("set_restoring")
+
+    def on_stop_request(self, team_id: uuid.UUID) -> None:
+        self.calls.append("on_stop_request")
+
+    def on_stop(self, team_id: uuid.UUID) -> None:
+        self.calls.append("on_stop")
+
+    def on_message(self, msg: Message) -> None:
+        self.calls.append("on_message")
+
+
+class TestWireCommunityTelemetrySubscriberOverride:
+    """Story 87.1 AC 8: a client subscriber takes the telemetry slot, and only that slot."""
+
+    _OTHER_SHARED = (EventStreamSubscriber, RuntimeCacheEvictionSubscriber, ChannelDispatcher)
+
+    def test_default_installs_one_stock_telemetry_subscriber_first(
+        self, server_settings: CommunitySettings
+    ) -> None:
+        services = wire_community(server_settings, telemetry_subscriber=None)
+        try:
+            subscribers = services.team_manager._shared_subscribers
+            assert isinstance(subscribers[0], TelemetrySubscriber)
+            assert sum(isinstance(s, TelemetrySubscriber) for s in subscribers) == 1
+        finally:
+            services.actor_system.shutdown(timeout=5)
+
+    def test_supplied_subscriber_replaces_only_the_telemetry_slot(
+        self, server_settings: CommunitySettings
+    ) -> None:
+        override = RecordingTelemetrySubscriber()
+        services = wire_community(server_settings, telemetry_subscriber=override)
+        try:
+            subscribers = services.team_manager._shared_subscribers
+            assert subscribers[0] is override
+            assert sum(s is override for s in subscribers) == 1
+            assert not any(isinstance(s, TelemetrySubscriber) for s in subscribers)
+            for kind in self._OTHER_SHARED:
+                assert sum(isinstance(s, kind) for s in subscribers) == 1, kind.__name__
+            assert len(subscribers) == 1 + len(self._OTHER_SHARED)
+        finally:
+            services.actor_system.shutdown(timeout=5)
 
 
 class TestWireCommunityChannelDispatcher:

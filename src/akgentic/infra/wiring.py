@@ -40,12 +40,20 @@ def wire_community(
     event_store: EventStore | None = None,
     catalog_repository: EntryRepository | None = None,
     channel_registry: ChannelRegistry | None = None,
+    telemetry_subscriber: EventSubscriber | None = None,
 ) -> CommunityServices:
     """Assemble community-tier services for single-process deployment.
 
     The container is returned fully wired: ``TeamService`` is constructed here,
     because it needs the finished container, and assigned onto it. No caller has
     any wiring left to do.
+
+    Wiring only constructs: it resumes no team. The teams a restart left
+    ``RUNNING`` are restored by ``RestoreRunningTeamsModule`` at app lifespan
+    startup, which the community composition (``server_modules``) includes. A
+    caller that builds no app from ``server_modules`` restores them itself with
+    ``services.runtime_cache.warm(services.worker_handle, services.event_store,
+    services.placement)``.
 
     Persistence follows ``settings.persistence_backend`` (YAML by default,
     MongoDB with the ``[mongo]`` extra, PostgreSQL with the ``[postgres]``
@@ -65,6 +73,10 @@ def wire_community(
             ``settings.persistence_backend`` selects.
         channel_registry: Channel registry to use instead of the one
             ``settings.persistence_backend`` selects.
+        telemetry_subscriber: Subscriber instance to install in the telemetry
+            slot, the first shared subscriber, instead of the stock
+            ``TelemetrySubscriber``. Only that slot changes; the event-stream,
+            cache-eviction and channel-dispatch subscribers stay.
 
     Returns:
         Fully wired CommunityServices container
@@ -107,7 +119,7 @@ def wire_community(
     # returns before any registry lookup, so a database-backed registry costs
     # no read per message and nothing is delivered.
     shared_subscribers: list[EventSubscriber] = [
-        TelemetrySubscriber(),
+        telemetry_subscriber if telemetry_subscriber is not None else TelemetrySubscriber(),
         EventStreamSubscriber(event_stream=event_stream),
         RuntimeCacheEvictionSubscriber(runtime_cache),
         ChannelDispatcher(
@@ -125,7 +137,6 @@ def wire_community(
     # Worker-side handles — local adapters wrapping the embedded TeamManager.
     placement = LocalPlacement(team_manager, service_registry)
     worker_handle = LocalWorkerHandle(team_manager, service_registry, actor_system)
-    runtime_cache.warm(worker_handle, event_store, placement)
 
     resolved_team_access_policy = (
         team_access_policy

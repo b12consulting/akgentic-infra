@@ -561,6 +561,7 @@ The example composes the **community** tier, which is the tier whose `server_mod
 
 - **Adding** → append. A later module can never shadow an earlier route at runtime, so appending can never quietly change stock behaviour; if one of your paths does collide with a framework one, the build says so (below) rather than losing the route silently.
 - **Overriding** a stock route → insert your module *before* the module that owns the route, and declare the override on your `RouteSpec`.
+- **Setting up before teams come back** → prepend: `[AcmeSetupModule(...), *server_modules(services, settings)]`. The community composition restores the teams a restart left `RUNNING` in a lifespan module listed after `CoreModule`, and lifespans start in list order, so a lifespan-only module placed first (a telemetry context, a run observer) is in place before any team resumes. Lifespans exit in reverse order, so it also exits last, after the shutdown drain. `wire_community()` itself resumes no team.
 - **Middleware placement is never a list position** — the layer ordinal decides. List position is only the tiebreak between equal layers. `EXTENSION` (700) is the documented default for a client module: inside identity, inside policy, inside the application band, so your middleware sees only requests that already passed the identity gate. Any integer is still legal — a signed-webhook verifier that must run *before* identity states its ordinal deliberately, where review can see it.
 
 **Route collisions are a build-time error unless declared.** `build_app` collects every `(method, path)` across the whole composition; where two specs mount the same one, the **earliest** spec — the one that wins at runtime — must list it in `overrides`, or the build raises `RouteCollisionError` naming both modules and the exact entry to add. Accidentally shadowing a framework route fails your build; a framework upgrade that would steal one of your routes fails your build *at upgrade*, instead of changing behaviour in production.
@@ -1197,6 +1198,9 @@ Notes:
   servers on one database would run the same team twice.
 - Code that composes its own server can bypass the setting for one store with
   `wire_community(settings, event_store=..., catalog_repository=..., channel_registry=...)`.
+  The same call takes `telemetry_subscriber=...`, an `EventSubscriber` instance that
+  replaces the stock `TelemetrySubscriber` and nothing else; `create_server_app`
+  passes it through.
 
 ### Worker Settings (all tiers)
 

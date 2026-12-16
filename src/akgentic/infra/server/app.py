@@ -31,11 +31,12 @@ from collections.abc import Callable, Sequence
 from fastapi import FastAPI
 
 from akgentic.catalog import allowed_prefixes, set_allowed_prefixes
+from akgentic.core import EventSubscriber
 from akgentic.infra.protocols.authz import TeamAccessPolicy
 from akgentic.infra.server.assembly import AppModule, build_app
-from akgentic.infra.server.deps import TierServices
+from akgentic.infra.server.deps import CommunityServices, TierServices
 from akgentic.infra.server.logging_config import configure_logging
-from akgentic.infra.server.modules import CoreModule
+from akgentic.infra.server.modules import CoreModule, RestoreRunningTeamsModule
 from akgentic.infra.server.settings import CommunitySettings, ServerSettings
 
 logger = logging.getLogger(__name__)
@@ -72,19 +73,31 @@ def server_modules(services: TierServices, settings: ServerSettings) -> list[App
       and declare the override.
     - **Middleware placement is never a list position** — the layer ordinal
       decides; list position is only the tiebreak between equal layers.
+    - **A lifespan setup module that must run before teams come back** (a
+      telemetry context, a run observer) → prepend: ``[AcmeSetupModule(...),
+      *server_modules(services, settings)]``. Startups run in list order, so it
+      starts before the restore; shutdowns run in reverse, so it also exits
+      last, after the ``CoreModule`` drain.
 
-    A fresh list holding a freshly constructed ``CoreModule`` is returned on
-    every call: a caller that appends to (or reorders) the result cannot
-    perturb the next caller's composition.
+    A fresh list of freshly constructed modules is returned on every call: a
+    caller that appends to (or reorders) the result cannot perturb the next
+    caller's composition.
 
     Args:
         services: Pre-wired tier services container the composition builds on.
         settings: Server settings the composition is built against.
 
     Returns:
-        The community composition — ``CoreModule`` alone.
+        The community composition — ``CoreModule``, then
+        ``RestoreRunningTeamsModule``, which restores at lifespan startup the
+        teams a restart left ``RUNNING``. A container that is not a
+        ``CommunityServices`` gets ``CoreModule`` alone: restoring in-process
+        runtimes is a community concern.
     """
-    return [CoreModule(services=services, settings=settings)]
+    modules: list[AppModule] = [CoreModule(services=services, settings=settings)]
+    if isinstance(services, CommunityServices):
+        modules.append(RestoreRunningTeamsModule(services))
+    return modules
 
 
 def create_app(
@@ -137,6 +150,7 @@ def create_server_app(
     settings: CommunitySettings | None = None,
     *,
     team_access_policy: TeamAccessPolicy | None = None,
+    telemetry_subscriber: EventSubscriber | None = None,
 ) -> FastAPI:
     """Settings-only community factory: default settings, wire, compose.
 
@@ -144,11 +158,17 @@ def create_server_app(
     the same name). Constructs the default settings itself so a bare
     ``uvicorn --factory`` target works, wires the community services, then
     delegates to :func:`create_app` — the assembly sequence exists once.
+    ``team_access_policy`` and ``telemetry_subscriber`` pass through to
+    ``wire_community``; ``None`` keeps the stock one.
     """
     # Function-local: ``wiring`` reaches back into server internals
     # (auth_loader → adapters), so a module-level import here is circular.
     from akgentic.infra.wiring import wire_community
 
     settings = settings or CommunitySettings()
-    services = wire_community(settings, team_access_policy=team_access_policy)
+    services = wire_community(
+        settings,
+        team_access_policy=team_access_policy,
+        telemetry_subscriber=telemetry_subscriber,
+    )
     return create_app(services, settings)

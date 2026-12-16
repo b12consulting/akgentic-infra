@@ -5,8 +5,9 @@ be able to splice its own module into the tier's list without retyping that list
 (which drifts silently at the next upgrade) or forking the tier. So the tests
 below exercise the *client's* usage shape, not an internal helper's:
 
-- the returned list is **fresh** on every call, so a client that appends to it
-  cannot poison the next caller's composition;
+- the returned list is ``[CoreModule, RestoreRunningTeamsModule]`` (story 87.1),
+  **fresh** on every call, so a client that appends to it cannot poison the next
+  caller's composition;
 - routing ``create_app``'s default through it changes **nothing** — the manifest
   is identical to the untouched community app (epic 57's golden manifest);
 - ``modules=[]`` still yields the community app, pinning the load-bearing
@@ -37,7 +38,7 @@ from akgentic.infra.server.assembly import (
     RouteSpec,
     build_manifest,
 )
-from akgentic.infra.server.modules import CoreModule
+from akgentic.infra.server.modules import CoreModule, RestoreRunningTeamsModule
 from tests.server.test_assembly import _NoopMiddleware
 
 if TYPE_CHECKING:
@@ -73,18 +74,19 @@ class AcmeAuditModule(BaseAppModule):
 
 
 class TestFreshCommunityComposition:
-    """AC 1: one ``CoreModule``, freshly built, independent per call."""
+    """AC 1: ``CoreModule`` then the restore module, freshly built, independent per call."""
 
-    def test_returns_one_core_module_built_from_the_arguments(
+    def test_returns_core_then_restore_built_from_the_arguments(
         self,
         seeded_settings: CommunitySettings,
         community_services: CommunityServices,
     ) -> None:
-        """Exactly one entry, a ``CoreModule``, carrying the passed services."""
+        """Two entries, ``CoreModule`` first, carrying the passed services."""
         modules = server_modules(community_services, seeded_settings)
-        assert len(modules) == 1
-        core = modules[0]
+        assert len(modules) == 2
+        core, restore = modules
         assert isinstance(core, CoreModule)
+        assert isinstance(restore, RestoreRunningTeamsModule)
         # Built from the passed container, not from a wiring call of its own.
         assert core.team_service is community_services.team_service
 
@@ -93,11 +95,12 @@ class TestFreshCommunityComposition:
         seeded_settings: CommunitySettings,
         community_services: CommunityServices,
     ) -> None:
-        """No shared module-level list, no shared ``CoreModule`` instance."""
+        """No shared module-level list, no shared module instance."""
         first = server_modules(community_services, seeded_settings)
         second = server_modules(community_services, seeded_settings)
         assert first is not second
         assert first[0] is not second[0]
+        assert first[1] is not second[1]
 
     def test_client_appending_does_not_leak_into_the_next_call(
         self,
@@ -107,8 +110,8 @@ class TestFreshCommunityComposition:
         """Mutating a returned list cannot poison a later caller's composition."""
         spliced = server_modules(community_services, seeded_settings)
         spliced.append(AcmeAuditModule())
-        assert len(spliced) == 2
-        assert len(server_modules(community_services, seeded_settings)) == 1
+        assert len(spliced) == 3
+        assert len(server_modules(community_services, seeded_settings)) == 2
 
 
 class TestManifestIdentity:
