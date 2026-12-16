@@ -854,6 +854,8 @@ def test_list_teams_without_meta_params_is_unchanged_field_by_field(client: Test
     # ...and the one additive change of Story 80.1, null for a team that never
     # set a description.
     assert entry["description"] is None
+    # ...and the one additive change of Story 86.1, the seeded team's own seat.
+    assert entry["entry_point"] == {"name": "@Human", "role": "Human"}
     assert set(entry) == {
         "team_id",
         "name",
@@ -864,6 +866,7 @@ def test_list_teams_without_meta_params_is_unchanged_field_by_field(client: Test
         "metadata",
         "catalog_namespace",
         "description",
+        "entry_point",
     }
 
 

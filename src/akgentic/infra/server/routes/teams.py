@@ -22,6 +22,7 @@ from akgentic.infra.server.models import (
     AgentStateResponse,
     CreateTeamRequest,
     EmitMessageRequest,
+    EntryPointResponse,
     EventListResponse,
     EventResponse,
     HumanInputRequest,
@@ -69,6 +70,9 @@ def _process_to_response(process: Process) -> TeamResponse:
         metadata=dump_metadata(process.metadata),
         catalog_namespace=process.catalog_namespace,
         description=process.team_description,
+        entry_point=EntryPointResponse(
+            name=process.entry_point.name, role=process.entry_point.role
+        ),
     )
 
 

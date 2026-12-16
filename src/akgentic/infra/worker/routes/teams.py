@@ -24,6 +24,7 @@ from akgentic.infra.adapters.community.local_team_handle import LocalTeamHandle
 from akgentic.infra.errors import MetadataValidationError
 from akgentic.infra.server.models import (
     EmitMessageRequest,
+    EntryPointResponse,
     HumanInputRequest,
     SendMessageRequest,
     TeamResponse,
@@ -94,8 +95,8 @@ def _process_to_response(process: Process) -> TeamResponse:
     that carries metadata. The tag strip comes along for free, so the worker can
     never emit a ``__model__`` the server-side API would refuse back in.
 
-    ``catalog_namespace`` and ``description`` are filled here for the same
-    reason, and they are the fields where the argument is easiest to forget:
+    ``catalog_namespace``, ``description`` and ``entry_point`` are filled here for
+    the same reason, and they are the fields where the argument is easiest to forget:
     nothing on the server side goes red when only the server producer is
     updated, because no server test ever calls this function.
     """
@@ -110,6 +111,9 @@ def _process_to_response(process: Process) -> TeamResponse:
         metadata=dump_metadata(process.metadata),
         catalog_namespace=process.catalog_namespace,
         description=process.team_description,
+        entry_point=EntryPointResponse(
+            name=process.entry_point.name, role=process.entry_point.role
+        ),
     )
 
 

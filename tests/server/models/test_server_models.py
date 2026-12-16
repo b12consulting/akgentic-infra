@@ -159,6 +159,7 @@ def test_team_response_field_order_appends_catalog_namespace_last() -> None:
         "metadata",
         "catalog_namespace",
         "description",
+        "entry_point",
     ]
 
 
@@ -188,15 +189,25 @@ def test_team_response_description_is_appended_last_on_every_surface() -> None:
     document. An insert in the middle fails all three; a reorder of one fails
     that one.
     """
-    tail = ["catalog_namespace", "description"]
-    assert list(TeamResponse.model_fields)[-2:] == tail
-    assert list(_team_response().model_dump())[-2:] == tail
-    assert list(TeamResponse.model_json_schema()["properties"])[-2:] == tail
+    tail = ["catalog_namespace", "description", "entry_point"]
+    assert list(TeamResponse.model_fields)[-3:] == tail
+    assert list(_team_response().model_dump())[-3:] == tail
+    assert list(TeamResponse.model_json_schema()["properties"])[-3:] == tail
 
 
 def test_team_response_does_not_carry_the_origin() -> None:
     """Only the PATCH response says who wrote the description."""
     assert "origin" not in TeamResponse.model_fields
+
+
+# --- Story 86.1: TeamResponse.entry_point, the wire field ---
+
+
+def test_team_response_without_entry_point_serializes_null() -> None:
+    """A producer or fake predating the field still builds a valid response."""
+    dumped = _team_response().model_dump(mode="json")
+    assert "entry_point" in dumped
+    assert dumped["entry_point"] is None
 
 
 # --- Story 80.1: UpdateTeamDescriptionRequest normalisation ---
