@@ -90,16 +90,17 @@ def validate_metadata(
         raw: The plain-JSON request body, or ``None``.
 
     Returns:
-        A validated instance of *metadata_type*, or ``None`` when *raw* is empty
-        — an absent or empty body is not an error, even for a team that declares
-        a type. Metadata stays optional; a declared type constrains its shape,
-        not its presence.
+        A validated instance of *metadata_type*. A team that declares a type
+        always gets one: an absent or empty body is validated as ``{}``, so the
+        defaults land and a required field is enforced (ADR-24 §D9). ``None``
+        only for a team that declares no type and is sent nothing.
 
     Raises:
         MetadataValidationError: If the body carries a ``__model__`` key at any
             depth, if metadata is supplied for a team declaring no contract, or
-            if the body fails the declared schema. Nothing is written in any
-            case — the caller runs this before creating anything.
+            if the body (or ``{}``, when absent) fails the declared schema.
+            Nothing is written in any case — the caller runs this before
+            creating anything.
     """
     if _contains_model_tag(raw):
         msg = (
@@ -107,13 +108,13 @@ def validate_metadata(
             "type is chosen by the team's catalog entry, never by the request body"
         )
         raise MetadataValidationError(msg)
-    if not raw:
-        return None
     if metadata_type is None:
-        msg = "this team declares no metadata contract, so metadata cannot be supplied"
-        raise MetadataValidationError(msg)
+        if raw:
+            msg = "this team declares no metadata contract, so metadata cannot be supplied"
+            raise MetadataValidationError(msg)
+        return None
     try:
-        return metadata_type.model_validate(raw)
+        return metadata_type.model_validate(raw or {})
     except ValidationError as exc:
         # FastAPI's automatic 422 covers request *parsing* only; a ValidationError
         # raised inside a handler would surface as a 500 uncaught.

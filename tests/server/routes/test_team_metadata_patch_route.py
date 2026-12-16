@@ -21,14 +21,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from akgentic.infra.server.app import create_app
 from akgentic.infra.server.auth import RequestUser, get_request_user
 from akgentic.infra.server.deps import CommunityServices
 from akgentic.infra.server.settings import CommunitySettings
 from akgentic.infra.wiring import wire_community
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from tests.fixtures.team_metadata import (
     AcmeCaseMetadata,
     make_metadata_body,
@@ -253,29 +253,24 @@ def test_patch_drops_the_index_entry_of_an_omitted_indexed_field(
     assert _filter(metadata_client, "case", "C-1") == ([team_id], 1)
 
 
-def test_empty_document_clears_metadata_and_its_whole_index(
+def test_empty_document_on_a_typed_team_with_a_required_field_is_422(
     metadata_client: TestClient,
     metadata_services: CommunityServices,
 ) -> None:
-    """An empty document is the limit case of replace: value and index both empty.
+    """ADR-24 §D9: an empty document no longer clears a typed team's metadata.
 
-    It is the only path on which infra hands ``None`` down to the write seam,
-    and the only one that produces a null ``metadata`` in the response — the
-    reason ``TeamMetadataResponse.metadata`` is nullable at all. Every indexed
-    entry must go, not just the ones a new document would have overwritten.
+    It is validated as ``{}``, so it resets every field to its default and is a
+    422 when a field is required. The stored value and its index are untouched.
     """
     team_id = _create(metadata_client, tenant="acme", case="C-1", channel="email")
-    bystander = _create(metadata_client, tenant="acme", case="C-2", channel="email")
+    before = _stored_metadata(metadata_services, team_id)
 
     resp = _patch(metadata_client, team_id, {})
-    assert resp.status_code == 200
-    assert resp.json()["metadata"] is None
 
-    assert _stored_metadata(metadata_services, team_id) is None
-
-    assert _filter(metadata_client, "tenant", "acme") == ([bystander], 1)
-    assert _filter(metadata_client, "case", "C-1") == ([], 0)
-    assert _filter(metadata_client, "channel", "email") == ([bystander], 1)
+    assert resp.status_code == 422
+    assert "'tenant' is invalid: Field required" in resp.json()["detail"]
+    assert _stored_metadata(metadata_services, team_id) == before
+    assert _filter(metadata_client, "case", "C-1") == ([team_id], 1)
 
 
 # --- AC3: a __model__ key is a 422, even for a real class ---

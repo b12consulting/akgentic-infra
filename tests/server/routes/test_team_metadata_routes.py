@@ -203,43 +203,26 @@ def test_invalid_metadata_is_rejected_before_creation_policy(
     assert policy.creation_indexes == []
 
 
-# --- AC #1 / #12: omitting metadata is unchanged behaviour, plus one new key ---
+# --- ADR-24 §D9: a typed card governs presence too ---
 
 
-def test_create_without_metadata_is_unchanged_and_returns_null(
-    metadata_client: TestClient,
-) -> None:
-    """A create that omits metadata behaves exactly as before, field by field.
-
-    Asserted field by field rather than against a frozen response dict: the
-    response legitimately gains a ``metadata`` key, and a whole-dict comparison
-    would pin the absence of the very field this story adds (FR10).
-    """
-    resp = metadata_client.post("/teams/", json={"catalog_namespace": TYPED_NS})
-    assert resp.status_code == 201
-    body = resp.json()
-
-    assert body["name"] == "Acme Case Team"
-    assert body["status"] == "running"
-    assert body["user_id"] == "anonymous"
-    assert isinstance(body["team_id"], str)
-    assert isinstance(body["created_at"], str)
-    assert isinstance(body["updated_at"], str)
-    # The one additive change: present, and null.
-    assert body["metadata"] is None
-
-
-def test_create_without_metadata_persists_no_metadata(
+def test_create_without_metadata_on_a_typed_card_with_a_required_field_is_422(
     metadata_client: TestClient,
     metadata_services: CommunityServices,
 ) -> None:
-    """Omitting metadata leaves ``Process.metadata`` unset and its index empty."""
+    """Omitting metadata is validated as ``{}``: the missing field is named, nothing created.
+
+    Before §D9 the gate let an absent body through as ``None``; akgentic-team then
+    validated ``{}`` itself, and its error reached the placement unmapped (503).
+    """
+    before_teams = _team_count(metadata_client)
+    before_handles = _cached_handle_count(metadata_services)
+
     resp = metadata_client.post("/teams/", json={"catalog_namespace": TYPED_NS})
-    assert resp.status_code == 201
-    process = metadata_services.worker_handle.get_team(resp.json()["team_id"])
-    assert process is not None
-    assert process.metadata is None
-    assert process.metadata_indexes == []
+
+    assert resp.status_code == 422
+    assert "'tenant' is invalid: Field required" in resp.json()["detail"]
+    _assert_nothing_created(metadata_client, metadata_services, before_teams, before_handles)
 
 
 # --- AC #2 / #12: a valid body is validated, persisted, and read back ---
@@ -623,18 +606,10 @@ def test_policy_lists_owner_or_exact_entitled_customer_without_duplicates(
     owner_only = _create_team_as(
         metadata_app, metadata_client, "alice", tenant="contoso", case="OWNER"
     )
-    overlap = _create_team_as(
-        metadata_app, metadata_client, "alice", tenant="acme", case="OVERLAP"
-    )
-    entitled = _create_team_as(
-        metadata_app, metadata_client, "bob", tenant="acme", case="ENTITLED"
-    )
-    _create_team_as(
-        metadata_app, metadata_client, "bob", tenant="acme-plus", case="PREFIX"
-    )
-    _create_team_as(
-        metadata_app, metadata_client, "bob", tenant="contoso", case="DENIED"
-    )
+    overlap = _create_team_as(metadata_app, metadata_client, "alice", tenant="acme", case="OVERLAP")
+    entitled = _create_team_as(metadata_app, metadata_client, "bob", tenant="acme", case="ENTITLED")
+    _create_team_as(metadata_app, metadata_client, "bob", tenant="acme-plus", case="PREFIX")
+    _create_team_as(metadata_app, metadata_client, "bob", tenant="contoso", case="DENIED")
     metadata_app.state.services.team_access_policy = _OwnerOrEntitlementPolicy()
     metadata_app.dependency_overrides[get_request_user] = lambda: RequestUser(
         user_id="alice",

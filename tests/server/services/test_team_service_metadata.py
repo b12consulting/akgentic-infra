@@ -131,14 +131,16 @@ def test_metadata_for_an_untyped_card_is_rejected(metadata_service: TeamService)
     placement.create_team.assert_not_called()
 
 
-def test_omitted_metadata_forwards_none(metadata_service: TeamService) -> None:
-    """A caller that supplies no metadata forwards ``None``, unchanged behaviour."""
+def test_omitted_metadata_on_a_required_field_never_reaches_the_placement(
+    metadata_service: TeamService,
+) -> None:
+    """ADR-24 §D9: omitted metadata is validated as ``{}`` before anything is placed."""
     placement = _mock_placement(metadata_service)
 
-    with pytest.raises(PlacementConsistencyError):
+    with pytest.raises(MetadataValidationError, match="'tenant' is invalid: Field required"):
         metadata_service.create_team(catalog_namespace=TYPED_NS, user_id="alice")
 
-    assert placement.create_team.call_args.kwargs["metadata"] is None
+    placement.create_team.assert_not_called()
 
 
 def test_valid_metadata_lands_on_the_persisted_process(metadata_service: TeamService) -> None:

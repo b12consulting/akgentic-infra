@@ -112,7 +112,8 @@ class UpdateTeamMetadataRequest(BaseModel):
             "The COMPLETE plain-JSON business metadata document, validated against "
             "the metadata_type the team's card declares. Replaces the stored value "
             "outright. Names no type: a __model__ key at any depth is rejected with "
-            "422. An empty object clears the team's metadata."
+            "422. An empty object resets a typed team's fields to their defaults (422 "
+            "when a field is required) and is the only legal body for an untyped team."
         )
     )
 

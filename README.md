@@ -762,7 +762,7 @@ A filter narrows the *result set*, not the per-page cost: the store returns ever
 
 Values travel verbatim; the server escapes the index separator, so a value containing `|` needs nothing from the client. Filtering on a key the metadata model does not mark as indexed is not an error — it simply matches nothing. Two `422`s guard the parameter itself: `?meta.=x` (`query parameter 'meta.' names no metadata key`) and the same key given twice (`query parameter 'meta.tenant' is repeated; metadata filtering is equality-only, so one key cannot carry two values`).
 
-**Replace a team's metadata.** `PATCH` takes a `metadata` envelope and **replaces the stored document outright — it does not merge**. The caller sends a complete document; a field omitted from it is gone, both from the stored value and from the `meta.` filter index. An empty object clears the metadata, and the response then reads `{"metadata": null}` — a cleared team carries `null`, never `{}`. Clearing is the one body an otherwise-rejecting team accepts: `{"metadata": {}}` succeeds even on a team whose card declares no `metadata_type`.
+**Replace a team's metadata.** `PATCH` takes a `metadata` envelope and **replaces the stored document outright — it does not merge**. The caller sends a complete document; a field omitted from it is gone, both from the stored value and from the `meta.` filter index. An empty object is validated as `{}` against the declared type: it resets every field to its default, and is a `422` when a field is required. For a team whose card declares no `metadata_type`, `{}` is the only legal body and stores `null`.
 
 ```http
 PATCH /teams/6f1e8c4a-.../metadata
@@ -871,9 +871,7 @@ The rejections are the server's three `422`s, verbatim, on both worker routes:
 | **Non-empty** metadata sent to a team whose card declares no `metadata_type` | `this team declares no metadata contract, so metadata cannot be supplied` |
 | Body fails the declared schema | `metadata field '<field>' is invalid: <reason>` |
 
-An **empty document is not an error** — it clears. Absent, `null` or `{}` all mean "no metadata", and because the emptiness check runs *before* the contract check, `{"metadata": {}}` succeeds even for a team whose card declares no `metadata_type`. That ordering is what keeps the carve-out from contradicting the second row above.
-
-`PATCH` answers `404` for an unknown or deleted `team_id`. Lifecycle failures map through the module's shared error mapper (`404` for not-found/deleted, `409` otherwise); the validation `422`s deliberately bypass it, since its string match would report a validation failure as a conflict.
+An **empty document is not an errorAn **absent or empty document is validated as `{}`** when the card declares a `metadata_type`: the type's defaults land, and a required field is enforced with the same `422` as a body that leaves it out. A card that declares no `metadata_type` accepts only an absent or empty document, and stores `null`.own or deleted `team_id`. Lifecycle failures map through the module's shared error mapper (`404` for not-found/deleted, `409` otherwise); the validation `422`s deliberately bypass it, since its string match would report a validation failure as a conflict.
 
 ### Authentication contract & enforcement
 

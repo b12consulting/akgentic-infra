@@ -580,8 +580,9 @@ class TeamService:
 
         Args:
             team_id: The team whose metadata is being replaced.
-            raw: The complete plain-JSON document. An empty dict clears the
-                team's metadata.
+            raw: The complete plain-JSON document. For a typed team an empty
+                dict resets every field to its default (a 422 when a field is
+                required); for an untyped team it is the only legal body.
 
         Returns:
             The metadata carried on the ``Process`` the write path returned —
