@@ -314,7 +314,7 @@ class RecordingTelemetrySubscriber:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def set_restoring(self, team_id: uuid.UUID, restoring: bool) -> None:  # noqa: FBT001
+    def set_restoring(self, team_id: uuid.UUID, restoring: bool) -> None:
         self.calls.append("set_restoring")
 
     def on_stop_request(self, team_id: uuid.UUID) -> None:

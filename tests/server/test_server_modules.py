@@ -7,7 +7,8 @@ below exercise the *client's* usage shape, not an internal helper's:
 
 - the returned list is ``[CoreModule, RestoreRunningTeamsModule]`` (story 87.1),
   **fresh** on every call, so a client that appends to it cannot poison the next
-  caller's composition;
+  caller's composition; a container that is not a ``CommunityServices`` gets
+  ``CoreModule`` alone;
 - routing ``create_app``'s default through it changes **nothing** — the manifest
   is identical to the untouched community app (epic 57's golden manifest);
 - ``modules=[]`` still yields the community app, pinning the load-bearing
@@ -38,6 +39,7 @@ from akgentic.infra.server.assembly import (
     RouteSpec,
     build_manifest,
 )
+from akgentic.infra.server.deps import TierServices
 from akgentic.infra.server.modules import CoreModule, RestoreRunningTeamsModule
 from tests.server.test_assembly import _NoopMiddleware
 
@@ -112,6 +114,18 @@ class TestFreshCommunityComposition:
         spliced.append(AcmeAuditModule())
         assert len(spliced) == 3
         assert len(server_modules(community_services, seeded_settings)) == 2
+
+    def test_a_container_that_is_not_community_gets_core_alone(
+        self,
+        seeded_settings: CommunitySettings,
+        community_services: CommunityServices,
+    ) -> None:
+        """No restore module and no error: restoring is a community-only concern."""
+        base = TierServices(
+            **{name: getattr(community_services, name) for name in TierServices.model_fields}
+        )
+        modules = server_modules(base, seeded_settings)
+        assert [type(m) for m in modules] == [CoreModule]
 
 
 class TestManifestIdentity:

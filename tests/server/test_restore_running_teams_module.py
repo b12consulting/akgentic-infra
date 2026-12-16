@@ -11,7 +11,12 @@ that team, and when:
 - a client module prepended to ``server_modules(...)`` runs before the restore;
 - shutdown goes through the ``CoreModule`` drain, and the next boot restores again;
 - ``CoreModule`` composed alone does not, so the restore cannot drift into the
-  shared base department and enterprise compose.
+  shared base department and enterprise compose;
+- a failing store query fails startup and resumes nothing;
+- a ``telemetry_subscriber`` override sees the restore at startup, not at wiring.
+
+The composition itself (``[CoreModule, RestoreRunningTeamsModule]``, fresh per
+call) is pinned in ``test_server_modules.py``.
 """
 
 from __future__ import annotations
@@ -31,11 +36,12 @@ from akgentic.infra.adapters.community.local_worker_handle import LocalWorkerHan
 from akgentic.infra.protocols.placement import PlacementStrategy
 from akgentic.infra.server.app import create_app, create_server_app, server_modules
 from akgentic.infra.server.assembly import AppModule, BaseAppModule, build_app
-from akgentic.infra.server.deps import CommunityServices, TierServices
+from akgentic.infra.server.deps import CommunityServices
 from akgentic.infra.server.modules import CoreModule, RestoreRunningTeamsModule
 from akgentic.infra.server.settings import CommunitySettings
 from akgentic.infra.server.state_keys import SERVICES
 from akgentic.infra.wiring import wire_community
+from tests.test_wiring import RecordingTelemetrySubscriber
 
 # Long enough that a restore started fire-and-forget cannot finish before
 # ``TestClient.__enter__`` returns; short enough to keep the suite fast.
@@ -62,7 +68,7 @@ def running_team_id(seeded_settings: CommunitySettings) -> uuid.UUID:
 @pytest.fixture()
 def rebooted(
     seeded_settings: CommunitySettings,
-    running_team_id: uuid.UUID,  # noqa: ARG001 — ordering: the team exists before the reboot
+    running_team_id: uuid.UUID,  # ordering only: the team exists before the reboot
 ) -> Generator[CommunityServices, None, None]:
     """A fresh container wired over the stores the crashed one left behind."""
     services = wire_community(seeded_settings)
@@ -253,29 +259,40 @@ class TestCoreModuleAloneRestoresNothing:
         assert stored.status == TeamStatus.RUNNING
 
 
-class TestServerModulesComposition:
-    """AC 7: ``[CoreModule, RestoreRunningTeamsModule]``, fresh on every call."""
+class TestAFailingStoreQueryFailsStartup:
+    """The store query precedes every resume: when it fails, boot fails and nothing resumes."""
 
-    def test_returns_core_then_restore(
-        self, community_services: CommunityServices, seeded_settings: CommunitySettings
+    def test_startup_raises_and_no_team_is_cached(
+        self,
+        rebooted: CommunityServices,
+        seeded_settings: CommunitySettings,
+        running_team_id: uuid.UUID,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        modules = server_modules(community_services, seeded_settings)
-        assert [type(m) for m in modules] == [CoreModule, RestoreRunningTeamsModule]
+        def _store_down(*args: object, **kwargs: object) -> None:
+            raise ConnectionError("event store unreachable")
 
-    def test_every_call_builds_fresh_instances(
-        self, community_services: CommunityServices, seeded_settings: CommunitySettings
-    ) -> None:
-        first = server_modules(community_services, seeded_settings)
-        second = server_modules(community_services, seeded_settings)
-        assert first is not second
-        assert all(a is not b for a, b in zip(first, second, strict=True))
+        monkeypatch.setattr(rebooted.event_store, "list_teams", _store_down)
+        with (
+            pytest.raises(ConnectionError, match="event store unreachable"),
+            TestClient(create_app(rebooted, seeded_settings)),
+        ):
+            pass  # pragma: no cover — startup never completes
+        assert rebooted.runtime_cache.get(running_team_id) is None
 
-    def test_a_container_that_is_not_community_gets_core_alone(
-        self, community_services: CommunityServices, seeded_settings: CommunitySettings
+
+class TestTheTelemetryOverrideSeesTheRestore:
+    """AC 8 end to end: a client subscriber wired in sees the lifespan restore, not wiring."""
+
+    def test_override_is_called_during_startup_and_not_before(
+        self, seeded_settings: CommunitySettings, running_team_id: uuid.UUID
     ) -> None:
-        """No restore module and no error: restoring is a community-only concern."""
-        base = TierServices(
-            **{name: getattr(community_services, name) for name in TierServices.model_fields}
-        )
-        modules = server_modules(base, seeded_settings)
-        assert [type(m) for m in modules] == [CoreModule]
+        override = RecordingTelemetrySubscriber()
+        services = wire_community(seeded_settings, telemetry_subscriber=override)
+        try:
+            assert override.calls == []  # wiring resumed nothing
+            with TestClient(create_app(services, seeded_settings)):
+                assert services.runtime_cache.get(running_team_id) is not None
+                assert "set_restoring" in override.calls
+        finally:
+            services.actor_system.shutdown()

@@ -33,8 +33,11 @@ class RestoreRunningTeamsModule(BaseAppModule):
     """Lifespan-only module: restore every team left ``RUNNING``, before serving.
 
     Per-team failures are logged and skipped by ``LocalRuntimeCache.warm``. A
-    failure of the store query itself fails startup, which unwinds the modules
-    already started, the ``CoreModule`` drain included.
+    failure of the store query itself, which runs before any team is resumed,
+    propagates and fails startup. The modules already started are unwound, but
+    ``CoreModule``'s drain does not run: its shutdown steps follow its ``yield``,
+    which an exception skips. No team has been resumed at that point, so nothing
+    is left for it to stop.
     """
 
     name = "restore-running-teams"
