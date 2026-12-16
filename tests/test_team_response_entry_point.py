@@ -100,6 +100,8 @@ class TestServedApiCarriesTheEntryPoint:
 
         assert list(schemas["TeamResponse"]["properties"])[-1] == "entry_point"
         assert set(schemas["EntryPointResponse"]["properties"]) == {"name", "role"}
+        # Both are required: a client may read name and role without a null check.
+        assert set(schemas["EntryPointResponse"]["required"]) == {"name", "role"}
 
     def test_create_and_get_return_the_seeded_entry_point(self, client: TestClient) -> None:
         expected = {"name": "@Human", "role": "Human"}
