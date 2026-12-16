@@ -26,9 +26,6 @@ dependencies = [
     "akgentic-agent>=1.9.0",
     "akgentic-llm>=2.6.1",
     "akgentic-tool>=1.13.0",
-    # The server's team description generator builds a pydantic_ai.Agent directly;
-    # the floor is the one akgentic-llm declares. Floor only, never a ceiling.
-    "pydantic-ai-slim>=2.38",
     # Pin away from FastAPI 0.137: its include_router wraps mounted routers in a lazy
     # `_IncludedRouter` instead of flattening child APIRoutes into `app.routes`. That
     # breaks the owner-or-admin gate attachment (which mutates each route's
