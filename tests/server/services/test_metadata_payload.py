@@ -10,13 +10,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from akgentic.team.metadata import TeamMetadata
+
 from akgentic.infra.errors import MetadataValidationError
 from akgentic.infra.server.services._metadata_payload import (
     MODEL_TAG,
     dump_metadata,
     validate_metadata,
 )
-
 from tests.fixtures.team_metadata import AcmeCaseMetadata, AcmeOwner, make_metadata_body
 
 # --- validate_metadata: step 1, the unconditional __model__ scan ---
@@ -69,13 +70,30 @@ def test_model_tag_with_a_real_importable_class_is_still_rejected() -> None:
         validate_metadata(AcmeCaseMetadata, body)
 
 
-# --- validate_metadata: step 2, an empty body is not an error ---
+# --- validate_metadata: step 2, a declared type governs presence too (ADR-24 §D9) ---
+
+
+class _FolderMetadata(TeamMetadata):
+    """A type whose every field has a default: an empty body still materialises."""
+
+    folder: str = "Documents"
 
 
 @pytest.mark.parametrize("raw", [None, {}])
-def test_empty_body_yields_none_for_a_typed_card(raw: dict[str, object] | None) -> None:
-    """A declared type constrains metadata's shape, not its presence."""
-    assert validate_metadata(AcmeCaseMetadata, raw) is None
+def test_empty_body_on_a_typed_card_with_a_required_field_is_rejected(
+    raw: dict[str, object] | None,
+) -> None:
+    """An absent body is validated as ``{}``, so a required field is enforced."""
+    with pytest.raises(MetadataValidationError, match="'tenant' is invalid: Field required"):
+        validate_metadata(AcmeCaseMetadata, raw)
+
+
+@pytest.mark.parametrize("raw", [None, {}])
+def test_empty_body_on_an_all_defaults_card_yields_its_defaults(
+    raw: dict[str, object] | None,
+) -> None:
+    """An absent body still builds the declared type, so its defaults land."""
+    assert validate_metadata(_FolderMetadata, raw) == _FolderMetadata(folder="Documents")
 
 
 @pytest.mark.parametrize("raw", [None, {}])

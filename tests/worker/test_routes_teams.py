@@ -847,28 +847,32 @@ def test_worker_create_rejection_is_422_not_the_action_error_mapping() -> None:
     assert "metadata" in str(exc_info.value.detail)
 
 
-def test_worker_create_without_metadata_is_unchanged() -> None:
-    """AC #7: omitting metadata behaves exactly as it did before this story.
+@pytest.mark.parametrize("metadata", [None, {}])
+def test_worker_create_without_metadata_on_a_required_field_is_422(
+    metadata: dict[str, object] | None,
+) -> None:
+    """ADR-24 §D9: an absent or empty body is validated as ``{}`` AT THE WORKER.
 
-    Asserted field by field rather than against a frozen response dict: the
-    response has carried a ``metadata`` key since the outbound half shipped, so a
-    whole-dict comparison would pin the wrong thing.
+    ``AcmeCaseMetadata`` requires ``tenant`` and ``case``, so nothing is created
+    and nothing is cached — the same rule the server applies, inherited by
+    calling the same helper.
     """
     team_id = uuid.uuid4()
     team_card = _build_team_card(metadata_type=AcmeCaseMetadata)
     cache = LocalRuntimeCache()
     services = _build_metadata_services(_FakeRuntime(team_id), team_card, cache)
+    before = len(services.team_manager.teams)
 
-    response = create_team(_make_create_body(team_id, team_card), services)  # type: ignore[arg-type]
+    with pytest.raises(HTTPException) as exc_info:
+        create_team(  # type: ignore[arg-type]
+            _make_create_body(team_id, team_card, metadata=metadata),
+            services,
+        )
 
-    assert response.team_id == team_id
-    assert response.name == "Test Team"
-    assert response.user_id == "user-1"
-    assert response.status == TeamStatus.RUNNING.value
-    assert response.metadata is None
-    # ...and nothing was persisted for it either.
-    assert services.team_manager.teams[team_id].metadata is None
-    assert isinstance(cache.get(team_id), LocalTeamHandle)
+    assert exc_info.value.status_code == 422
+    assert "'tenant' is invalid: Field required" in str(exc_info.value.detail)
+    assert len(services.team_manager.teams) == before
+    assert cache.get(team_id) is None
 
 
 def test_worker_create_request_survives_the_json_round_trip() -> None:
@@ -928,22 +932,6 @@ def test_worker_create_over_the_json_round_trip_still_rejects_a_model_tag() -> N
     assert exc_info.value.status_code == 422
     assert "__model__" in str(exc_info.value.detail)
     assert services.team_manager.teams == {}
-
-
-def test_worker_create_with_empty_metadata_creates_the_team() -> None:
-    """An empty body is not an error, even for a card that declares a type.
-
-    A declared type constrains metadata's *shape*, not its *presence* — the same
-    rule the server applies, inherited by calling the same helper.
-    """
-    team_id = uuid.uuid4()
-    team_card = _build_team_card(metadata_type=AcmeCaseMetadata)
-    services = _build_metadata_services(_FakeRuntime(team_id), team_card, LocalRuntimeCache())
-
-    response = create_team(_make_create_body(team_id, team_card, metadata={}), services)  # type: ignore[arg-type]
-
-    assert response.metadata is None
-    assert services.team_manager.calls[-1]["metadata"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -1179,11 +1167,12 @@ def test_worker_metadata_update_succeeds_when_the_orchestrator_push_fails() -> N
     assert make_index_entry("channel", "phone") in restored.metadata_indexes
 
 
-def test_worker_metadata_update_clears_the_value_on_an_empty_document() -> None:
-    """An empty document clears; it is not an error, even for a typed card.
+def test_worker_metadata_update_rejects_an_empty_document_on_a_required_field() -> None:
+    """ADR-24 §D9: an empty document is validated as ``{}``, not treated as a clear.
 
-    A declared type constrains metadata's *shape*, not its *presence* — the same
-    rule the server applies, inherited by calling the same helper.
+    ``AcmeCaseMetadata`` requires ``tenant`` and ``case``, so ``{}`` is a 422 and
+    the stored value is untouched — the same rule the server applies, inherited
+    by calling the same helper.
     """
     team_id = uuid.uuid4()
     seeded = AcmeCaseMetadata(tenant="acme", case="C-1234", channel="email")
@@ -1192,10 +1181,9 @@ def test_worker_metadata_update_clears_the_value_on_an_empty_document() -> None:
 
     response = client.patch(f"/teams/{team_id}/metadata", json={"metadata": {}})
 
-    assert response.status_code == 200
-    restored = Process.model_validate(response.json())
-    assert restored.metadata is None
-    assert restored.metadata_indexes == []
+    assert response.status_code == 422
+    assert "'tenant' is invalid: Field required" in response.json()["detail"]
+    assert handle.teams[team_id].metadata == seeded
 
 
 def test_worker_metadata_update_leaves_the_runtime_cache_alone() -> None:
