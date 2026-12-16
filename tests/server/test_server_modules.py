@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
@@ -115,17 +116,36 @@ class TestFreshCommunityComposition:
         assert len(spliced) == 3
         assert len(server_modules(community_services, seeded_settings)) == 2
 
-    def test_a_container_that_is_not_community_gets_core_alone(
+
+class TestANonCommunityContainerNeedsItsOwnModules:
+    """Only the community tier has a default composition; another tier must pass its own."""
+
+    @staticmethod
+    def _base(community_services: CommunityServices) -> TierServices:
+        return TierServices(
+            **{name: getattr(community_services, name) for name in TierServices.model_fields}
+        )
+
+    def test_create_app_without_modules_raises(
         self,
         seeded_settings: CommunitySettings,
         community_services: CommunityServices,
     ) -> None:
-        """No restore module and no error: restoring is a community-only concern."""
-        base = TierServices(
-            **{name: getattr(community_services, name) for name in TierServices.model_fields}
+        """No silent fallback to a composition that cannot restore this tier's teams."""
+        with pytest.raises(TypeError, match="modules is required"):
+            create_app(self._base(community_services), seeded_settings)
+
+    def test_create_app_with_modules_builds(
+        self,
+        seeded_settings: CommunitySettings,
+        community_services: CommunityServices,
+    ) -> None:
+        """Department and enterprise pass their own list; that path is unchanged."""
+        base = self._base(community_services)
+        app = create_app(
+            base, seeded_settings, modules=[CoreModule(services=base, settings=seeded_settings)]
         )
-        modules = server_modules(base, seeded_settings)
-        assert [type(m) for m in modules] == [CoreModule]
+        assert build_manifest(app)
 
 
 class TestManifestIdentity:

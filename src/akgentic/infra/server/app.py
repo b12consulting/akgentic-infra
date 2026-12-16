@@ -54,7 +54,7 @@ def configure_process(settings: ServerSettings) -> None:
     """
 
 
-def server_modules(services: TierServices, settings: ServerSettings) -> list[AppModule]:
+def server_modules(services: CommunityServices, settings: ServerSettings) -> list[AppModule]:
     """The community tier's canonical composition, in canonical order.
 
     Public API (ADR-040 §2), and the ONE place the community module list is
@@ -84,20 +84,18 @@ def server_modules(services: TierServices, settings: ServerSettings) -> list[App
     caller's composition.
 
     Args:
-        services: Pre-wired tier services container the composition builds on.
+        services: The wired community services container (``wire_community``).
         settings: Server settings the composition is built against.
 
     Returns:
         The community composition — ``CoreModule``, then
         ``RestoreRunningTeamsModule``, which restores at lifespan startup the
-        teams a restart left ``RUNNING``. A container that is not a
-        ``CommunityServices`` gets ``CoreModule`` alone: restoring in-process
-        runtimes is a community concern.
+        teams a restart left ``RUNNING``.
     """
-    modules: list[AppModule] = [CoreModule(services=services, settings=settings)]
-    if isinstance(services, CommunityServices):
-        modules.append(RestoreRunningTeamsModule(services))
-    return modules
+    return [
+        CoreModule(services=services, settings=settings),
+        RestoreRunningTeamsModule(services),
+    ]
 
 
 def create_app(
@@ -118,13 +116,19 @@ def create_app(
         services: Pre-wired tier services container.
         settings: Server settings. Defaults to ``ServerSettings()``.
         modules: Ordered module composition. ``None`` (or empty) selects the
-            community composition as returned by :func:`server_modules`.
+            community composition as returned by :func:`server_modules`, which
+            needs a ``CommunityServices`` container; another tier passes its own.
         configure_process: Additive tier process hook, invoked after the
             invariant process globals. Defaults to the module-level named
             no-op of the same name.
 
     Returns:
         Configured FastAPI application instance.
+
+    Raises:
+        TypeError: ``modules`` is empty and ``services`` is not a
+            ``CommunityServices``: only the community tier has a default
+            composition.
     """
     settings = settings or ServerSettings()
 
@@ -143,7 +147,15 @@ def create_app(
     # this to an identity check would silently turn
     # ``create_app(services, settings, modules=[])`` from the community app
     # into an empty one. Preserved here, not "fixed".
-    return build_app(settings, services, modules or server_modules(services, settings))
+    if modules:
+        return build_app(settings, services, modules)
+    if isinstance(services, CommunityServices):
+        return build_app(settings, services, server_modules(services, settings))
+    msg = (
+        "create_app: modules is required for a non-community services container "
+        f"({type(services).__name__}); only the community tier has a default composition"
+    )
+    raise TypeError(msg)
 
 
 def create_server_app(
