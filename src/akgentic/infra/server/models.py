@@ -47,6 +47,13 @@ class CreateTeamRequest(BaseModel):
     )
 
 
+class EntryPointResponse(BaseModel):
+    """The team's entry point as a plain wire value: the agent that receives external messages."""
+
+    name: str = Field(description="The entry point's spawned name, as on ActorAddress.name")
+    role: str = Field(description="The entry point's role")
+
+
 class TeamResponse(BaseModel):
     """Serialized team metadata returned by team endpoints."""
 
@@ -82,6 +89,10 @@ class TeamResponse(BaseModel):
             "Who wrote it is not carried here; only PATCH /teams/{team_id}/description "
             "answers that."
         ),
+    )
+    entry_point: EntryPointResponse | None = Field(
+        default=None,
+        description="The agent that receives external messages: the user's own seat.",
     )
 
 
