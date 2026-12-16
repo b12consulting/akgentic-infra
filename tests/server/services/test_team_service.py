@@ -635,6 +635,37 @@ def test_a_delivery_to_a_stopped_team_revives_it_once_and_delivers(
         assert str(routed_message.id) == message_id
 
 
+def test_a_team_stopped_by_the_team_manager_leaves_the_cache_and_revives_on_delivery(
+    team_service: TeamService,
+) -> None:
+    """The idle-timer path: stopped through ``TeamManager``, not ``TeamService.stop_team``.
+
+    ``TeamService.stop_team`` evicts by itself; the idle timer calls
+    ``TeamManager.stop_team`` directly, so only the wired eviction subscriber
+    clears the cache. A stale handle would be returned without a revive and the
+    delivery would fail with ``ActorDeadError``.
+    """
+    process = team_service.create_team(catalog_namespace="test-team", user_id="anonymous")
+    team_id = process.team_id
+    assert team_service.get_handle(team_id) is not None
+
+    team_service._services.team_manager.stop_team(team_id)
+
+    assert team_service.get_handle(team_id) is None
+    stopped = team_service.get_team(team_id)
+    assert stopped is not None
+    assert stopped.status == TeamStatus.STOPPED
+
+    spy = _spy_placement(team_service)
+    team_service.send_message(team_id, "hello")
+
+    assert spy.resume_team.call_count == 1
+    after = team_service.get_team(team_id)
+    assert after is not None
+    assert after.status == TeamStatus.RUNNING
+    assert team_service.get_handle(team_id) is not None
+
+
 def test_a_second_delivery_after_the_revive_does_not_revive_again(
     team_service: TeamService,
 ) -> None:
