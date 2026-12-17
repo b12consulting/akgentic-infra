@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from akgentic.core.orchestrator import EventSubscriber
 from akgentic.infra.protocols.team_handle import TeamHandle
 
 if TYPE_CHECKING:
@@ -52,11 +51,3 @@ class LocalTeamHandle(TeamHandle):
     def process_human_input(self, content: str, message: Message) -> None:
         """Route human input to the team's HumanProxy agent."""
         self._runtime.process_human_input(content, message)
-
-    def subscribe(self, subscriber: EventSubscriber) -> None:
-        """Register an event subscriber with the team's orchestrator."""
-        self._runtime.orchestrator_proxy.subscribe(subscriber)
-
-    def unsubscribe(self, subscriber: EventSubscriber) -> None:
-        """Remove an event subscriber from the team's orchestrator."""
-        self._runtime.orchestrator_proxy.unsubscribe(subscriber)

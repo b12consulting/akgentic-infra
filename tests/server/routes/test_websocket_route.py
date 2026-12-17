@@ -309,7 +309,7 @@ class TestNotifyRestore:
         service = MagicMock()
         notify_restore(mgr, service, tid)
 
-        # No handle.subscribe() calls -- WS route is decoupled from orchestrator
+        # notify_restore never fetches a team handle: the WS route streams from EventStream
         service.get_handle.assert_not_called()
 
 

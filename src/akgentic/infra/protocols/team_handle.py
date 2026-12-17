@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from akgentic.core.messages.message import Message
-    from akgentic.core.orchestrator import EventSubscriber
 
 
 @runtime_checkable
@@ -15,8 +14,8 @@ class TeamHandle(Protocol):
     """Tier-agnostic handle for interacting with a running team.
 
     Hides actor-internal details behind clean method calls so that
-    ``TeamService`` can send messages, route human input, and manage
-    event subscriptions without knowing the underlying tier implementation.
+    ``TeamService`` can send messages and route human input without
+    knowing the underlying tier implementation.
 
     Implementations: ``LocalTeamHandle`` (community), ``HttpTeamHandle``
     (department), ``RemoteTeamHandle`` (enterprise).
@@ -26,8 +25,6 @@ class TeamHandle(Protocol):
           longer running (handle points to a dead team).
         - ``process_human_input()`` raises ``ValueError`` if the team's
           HumanProxy agent cannot be found or the team is not running.
-        - ``subscribe()`` / ``unsubscribe()`` are best-effort — if the
-          orchestrator has already stopped, they may silently fail.
     """
 
     @property
@@ -80,21 +77,5 @@ class TeamHandle(Protocol):
         Args:
             content: The human-provided content.
             message: The original Message object (already resolved by the caller).
-        """
-        ...
-
-    def subscribe(self, subscriber: EventSubscriber) -> None:
-        """Register an event subscriber with the team's orchestrator.
-
-        Args:
-            subscriber: The event subscriber to register.
-        """
-        ...
-
-    def unsubscribe(self, subscriber: EventSubscriber) -> None:
-        """Remove an event subscriber from the team's orchestrator.
-
-        Args:
-            subscriber: The event subscriber to remove.
         """
         ...
