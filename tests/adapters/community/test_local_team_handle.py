@@ -17,6 +17,11 @@ class TestLocalTeamHandleProtocolConformance:
         handle = LocalTeamHandle(runtime)
         assert isinstance(handle, TeamHandle)
 
+    def test_has_no_subscription_members(self) -> None:
+        """LocalTeamHandle exposes neither subscribe nor unsubscribe."""
+        assert not hasattr(LocalTeamHandle, "subscribe")
+        assert not hasattr(LocalTeamHandle, "unsubscribe")
+
 
 class TestLocalTeamHandleSend:
     """AC1: send() delegates to TeamRuntime.send()."""
@@ -108,27 +113,3 @@ class TestLocalTeamHandleProcessHumanInput:
         handle = LocalTeamHandle(runtime)
         handle.process_human_input("user input", message)
         runtime.process_human_input.assert_called_once_with("user input", message)
-
-
-class TestLocalTeamHandleSubscribe:
-    """AC2: subscribe() delegates via runtime.orchestrator_proxy."""
-
-    def test_subscribe_delegates_via_orchestrator_proxy(self) -> None:
-        """subscribe(subscriber) calls runtime.orchestrator_proxy.subscribe()."""
-        runtime = MagicMock()
-        subscriber = MagicMock()
-        handle = LocalTeamHandle(runtime)
-        handle.subscribe(subscriber)
-        runtime.orchestrator_proxy.subscribe.assert_called_once_with(subscriber)
-
-
-class TestLocalTeamHandleUnsubscribe:
-    """AC3: unsubscribe() delegates via runtime.orchestrator_proxy."""
-
-    def test_unsubscribe_delegates_via_orchestrator_proxy(self) -> None:
-        """unsubscribe(subscriber) calls runtime.orchestrator_proxy.unsubscribe()."""
-        runtime = MagicMock()
-        subscriber = MagicMock()
-        handle = LocalTeamHandle(runtime)
-        handle.unsubscribe(subscriber)
-        runtime.orchestrator_proxy.unsubscribe.assert_called_once_with(subscriber)

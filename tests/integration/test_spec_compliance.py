@@ -1,4 +1,4 @@
-"""Integration tests — spec compliance: app factory, RuntimeCache lifecycle, WS TeamHandle.
+"""Integration tests — spec compliance: app factory, RuntimeCache lifecycle, WS EventStream.
 
 Validates ADR-002 remediation for stories 6.1--6.10.
 """
@@ -130,18 +130,18 @@ class TestRuntimeCacheLifecycle:
 
 
 # ---------------------------------------------------------------------------
-# AC #4 — WebSocket via TeamHandle
+# AC #4 — WebSocket via EventStream
 # ---------------------------------------------------------------------------
 
 
-class TestWebSocketTeamHandle:
-    """Verify WebSocket events flow through TeamHandle.subscribe/unsubscribe."""
+class TestWebSocketEventStream:
+    """Verify WebSocket events flow from the team's EventStream."""
 
-    def test_ws_events_arrive_via_team_handle(
+    def test_ws_events_arrive_via_event_stream(
         self,
         integration_client: TestClient,
     ) -> None:
-        """AC #4: Create team, open WS, verify events arrive via TeamHandle."""
+        """AC #4: Create team, open WS, verify events arrive via the EventStream."""
         team_id = create_team(integration_client)
         try:
             with integration_client.websocket_connect(f"/ws/{team_id}") as ws:

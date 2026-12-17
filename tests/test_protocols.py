@@ -739,7 +739,12 @@ def test_team_handle_has_team_id_property() -> None:
 
 
 def test_team_handle_is_runtime_checkable() -> None:
-    """TeamHandle has @runtime_checkable decorator."""
+    """TeamHandle has @runtime_checkable decorator, and requires no subscription member.
+
+    ``FakeHandle`` carries exactly ``team_id``, ``send``, ``send_to``, ``send_from_to``,
+    ``emitMessage`` and ``process_human_input``. It goes red if ``subscribe`` or
+    ``unsubscribe`` is put back on the protocol.
+    """
     from akgentic.infra.protocols import TeamHandle
 
     assert getattr(TeamHandle, "__protocol_attrs__", None) is not None or hasattr(
@@ -767,12 +772,6 @@ def test_team_handle_is_runtime_checkable() -> None:
             pass
 
         def process_human_input(self, content: str, message: object) -> None:
-            pass
-
-        def subscribe(self, subscriber: object) -> None:
-            pass
-
-        def unsubscribe(self, subscriber: object) -> None:
             pass
 
     assert isinstance(FakeHandle(), TeamHandle)
@@ -841,32 +840,32 @@ def test_team_handle_has_process_human_input() -> None:
     assert "message" in sig.parameters
 
 
-def test_team_handle_has_subscribe() -> None:
-    """TeamHandle defines subscribe with subscriber parameter."""
+def test_team_handle_has_no_subscription_members() -> None:
+    """TeamHandle declares neither subscribe nor unsubscribe; live events flow via EventStream."""
     from akgentic.infra.protocols import TeamHandle
 
-    assert hasattr(TeamHandle, "subscribe")
-    sig = inspect.signature(TeamHandle.subscribe)
-    assert "subscriber" in sig.parameters
-
-
-def test_team_handle_has_unsubscribe() -> None:
-    """TeamHandle defines unsubscribe with subscriber parameter."""
-    from akgentic.infra.protocols import TeamHandle
-
-    assert hasattr(TeamHandle, "unsubscribe")
-    sig = inspect.signature(TeamHandle.unsubscribe)
-    assert "subscriber" in sig.parameters
+    assert not hasattr(TeamHandle, "subscribe")
+    assert not hasattr(TeamHandle, "unsubscribe")
 
 
 def test_team_handle_method_count() -> None:
-    """TeamHandle has exactly 7 public methods (emitMessage added per ADR-22)."""
+    """TeamHandle has exactly 5 public methods.
+
+    ``send``, ``send_to``, ``send_from_to``, ``emitMessage`` (ADR-22) and
+    ``process_human_input``; ``team_id`` is a property, not counted.
+    """
     from akgentic.infra.protocols import TeamHandle
 
     public_methods = [
         m for m in dir(TeamHandle) if not m.startswith("_") and callable(getattr(TeamHandle, m))
     ]
-    assert len(public_methods) == 7
+    assert sorted(public_methods) == [
+        "emitMessage",
+        "process_human_input",
+        "send",
+        "send_from_to",
+        "send_to",
+    ]
 
 
 def test_team_handle_send_returns_none() -> None:
