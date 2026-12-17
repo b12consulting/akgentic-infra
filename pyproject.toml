@@ -20,12 +20,12 @@ authors = [
 keywords = ["agents", "ai", "akgentic", "infrastructure"]
 
 dependencies = [
-    "akgentic-core>=1.5.15",
-    "akgentic-team>=1.13.0",
+    "akgentic-core>=1.6.0",
+    "akgentic-team>=1.14.0",
     "akgentic-catalog>=2.3.0",
-    "akgentic-agent>=1.9.0",
+    "akgentic-agent>=1.10.0",
     "akgentic-llm>=2.6.1",
-    "akgentic-tool>=1.13.0",
+    "akgentic-tool>=1.14.0",
     # Pin away from FastAPI 0.137: its include_router wraps mounted routers in a lazy
     # `_IncludedRouter` instead of flattening child APIRoutes into `app.routes`. That
     # breaks the owner-or-admin gate attachment (which mutates each route's
