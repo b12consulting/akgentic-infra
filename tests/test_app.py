@@ -20,6 +20,7 @@ from akgentic.infra.server.assembly import AppModule, build_manifest
 from akgentic.infra.server.deps import CommunityServices, TierServices
 from akgentic.infra.server.settings import CommunitySettings, ServerSettings
 from akgentic.infra.server.state_keys import SERVICES, SETTINGS
+from tests.test_wiring import RecordingTelemetrySubscriber
 
 
 def test_create_app_returns_fastapi(
@@ -118,6 +119,20 @@ def test_create_server_app_wires_the_supplied_team_access_policy(
     services = SERVICES.require(app)
     try:
         assert services.team_access_policy is policy
+    finally:
+        services.actor_system.shutdown()
+
+
+def test_create_server_app_wires_the_supplied_telemetry_subscriber(
+    seeded_settings: CommunitySettings,
+) -> None:
+    """Story 87.1 AC 8: the override reaches the app's own services container."""
+    override = RecordingTelemetrySubscriber()
+    app = create_server_app(seeded_settings, telemetry_subscriber=override)
+    services = SERVICES.require(app)
+    assert isinstance(services, CommunityServices)
+    try:
+        assert services.team_manager._shared_subscribers[0] is override
     finally:
         services.actor_system.shutdown()
 

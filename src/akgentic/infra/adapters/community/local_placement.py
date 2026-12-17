@@ -84,8 +84,7 @@ class LocalPlacement(PlacementStrategy):
         # ``create_team`` refuses outright any key naming a team that already
         # exists, and a resume only ever reaches this placement for a team that
         # *does* exist and is stopped (``TeamService.restore_team`` reads the
-        # persisted status first, and ``LocalRuntimeCache.warm()`` resumes teams
-        # the event store just returned). So the create↔resume branch is
+        # persisted status first). So the create↔resume branch is
         # unreachable, which is what makes one table safe. If a later change
         # makes it reachable — a create that no longer refuses an existing team,
         # or a resume that can reach placement for a team that does not exist —
@@ -189,8 +188,8 @@ class LocalPlacement(PlacementStrategy):
         """
         process = self._team_manager.get_team(team_id)
         # The ``""`` fallback is for a team no caller can ask to resume:
-        # ``TeamService.restore_team`` pre-checks that the team exists and
-        # ``warm()`` resumes what the event store just returned. Should a future
+        # ``TeamService.restore_team`` pre-checks that the team exists, and it is
+        # the only caller. Should a future
         # caller reach here for an unknown team, the claim left behind is
         # precisely the create↔resume branch the ``_in_flight`` comment calls
         # unreachable — redo that analysis rather than widening this fallback.

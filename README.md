@@ -88,6 +88,8 @@ graph TB
     style LES fill:#F44336,color:white
 ```
 
+**After a restart, teams are restored on request.** The server process is this tier's only worker, so its teams' actors stop with it while the store still records them `RUNNING`. `wire_community()` marks those teams `STOPPED` and resumes none, and `POST /teams/{team_id}/restore` brings one back. The department tier does the same for a dead worker's teams; the enterprise tier also revives a team on its next message.
+
 ### Department (Docker Compose)
 
 ```mermaid
@@ -1197,6 +1199,9 @@ Notes:
   servers on one database would run the same team twice.
 - Code that composes its own server can bypass the setting for one store with
   `wire_community(settings, event_store=..., catalog_repository=..., channel_registry=...)`.
+  The same call takes `telemetry_subscriber=...`, an `EventSubscriber` instance that
+  replaces the stock `TelemetrySubscriber` and nothing else; `create_server_app`
+  passes it through.
 
 ### Worker Settings (all tiers)
 

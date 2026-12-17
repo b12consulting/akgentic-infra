@@ -31,6 +31,7 @@ from collections.abc import Callable, Sequence
 from fastapi import FastAPI
 
 from akgentic.catalog import allowed_prefixes, set_allowed_prefixes
+from akgentic.core import EventSubscriber
 from akgentic.infra.protocols.authz import TeamAccessPolicy
 from akgentic.infra.server.assembly import AppModule, build_app
 from akgentic.infra.server.deps import TierServices
@@ -137,6 +138,7 @@ def create_server_app(
     settings: CommunitySettings | None = None,
     *,
     team_access_policy: TeamAccessPolicy | None = None,
+    telemetry_subscriber: EventSubscriber | None = None,
 ) -> FastAPI:
     """Settings-only community factory: default settings, wire, compose.
 
@@ -144,11 +146,17 @@ def create_server_app(
     the same name). Constructs the default settings itself so a bare
     ``uvicorn --factory`` target works, wires the community services, then
     delegates to :func:`create_app` — the assembly sequence exists once.
+    ``team_access_policy`` and ``telemetry_subscriber`` pass through to
+    ``wire_community``; ``None`` keeps the stock one.
     """
     # Function-local: ``wiring`` reaches back into server internals
     # (auth_loader → adapters), so a module-level import here is circular.
     from akgentic.infra.wiring import wire_community
 
     settings = settings or CommunitySettings()
-    services = wire_community(settings, team_access_policy=team_access_policy)
+    services = wire_community(
+        settings,
+        team_access_policy=team_access_policy,
+        telemetry_subscriber=telemetry_subscriber,
+    )
     return create_app(services, settings)
