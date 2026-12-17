@@ -28,6 +28,7 @@ from akgentic.infra.server.deps import CommunityServices
 from akgentic.infra.server.services.team_service import TeamService
 from akgentic.infra.server.settings import CommunitySettings
 from akgentic.team.manager import TeamManager
+from akgentic.team.models import TeamStatus
 from akgentic.team.ports import EventStore, NullServiceRegistry
 
 logger = logging.getLogger(__name__)
@@ -48,12 +49,10 @@ def wire_community(
     because it needs the finished container, and assigned onto it. No caller has
     any wiring left to do.
 
-    Wiring only constructs: it resumes no team. The teams a restart left
-    ``RUNNING`` are restored by ``RestoreRunningTeamsModule`` at app lifespan
-    startup, which the community composition (``server_modules``) includes. A
-    caller that builds no app from ``server_modules`` restores them itself with
-    ``services.runtime_cache.warm(services.worker_handle, services.event_store,
-    services.placement)``.
+    Wiring resumes no team. This process is the community tier's only worker, so
+    a team the store still records ``RUNNING`` lost its actors with the previous
+    process: wiring marks it ``STOPPED``, the department tier's strategy for a dead
+    worker's teams, and ``POST /teams/{id}/restore`` brings it back on request.
 
     Persistence follows ``settings.persistence_backend`` (YAML by default,
     MongoDB with the ``[mongo]`` extra, PostgreSQL with the ``[postgres]``
@@ -137,6 +136,7 @@ def wire_community(
     # Worker-side handles — local adapters wrapping the embedded TeamManager.
     placement = LocalPlacement(team_manager, service_registry)
     worker_handle = LocalWorkerHandle(team_manager, service_registry, actor_system)
+    _stop_teams_left_running(event_store, worker_handle)
 
     resolved_team_access_policy = (
         team_access_policy
@@ -171,3 +171,21 @@ def wire_community(
     )
     services.team_service = team_service
     return services
+
+
+def _stop_teams_left_running(event_store: EventStore, worker_handle: LocalWorkerHandle) -> None:
+    """Mark ``STOPPED`` every team a previous process left ``RUNNING``; resume none.
+
+    No team of this process is live yet, so ``stop_team`` only persists the
+    status (``TeamManager`` has no runtime to tear down) and no subscriber sees
+    it. A per-team failure is logged and skipped; a failing store query fails
+    wiring.
+    """
+    running = event_store.list_teams(status=TeamStatus.RUNNING)
+    for process in running:
+        try:
+            worker_handle.stop_team(process.team_id)
+        except Exception:  # noqa: BLE001 — one broken record must not block boot
+            logger.warning("Could not mark team %s stopped", process.team_id, exc_info=True)
+    if running:
+        logger.info("Marked %d team(s) left running by a restart as stopped", len(running))

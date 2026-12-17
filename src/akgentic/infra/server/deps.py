@@ -6,8 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from akgentic.catalog import Catalog
 from akgentic.core import ActorSystem
-from akgentic.infra.adapters.community.local_runtime_cache import LocalRuntimeCache
-from akgentic.infra.adapters.community.local_worker_handle import LocalWorkerHandle
 from akgentic.infra.adapters.shared.channel_parser_registry import ChannelParserRegistry
 from akgentic.infra.adapters.shared.owner_or_admin_policy import OwnerOrAdminPolicy
 from akgentic.infra.adapters.shared.team_tree_only_policy import TeamTreeOnlyPolicy
@@ -76,17 +74,9 @@ class CommunityServices(TierServices):
     """Community-tier service container with embedded TeamManager and catalog.
 
     Extends TierServices with an in-process TeamManager and the YAML-backed
-    unified catalog for single-process deployment. ``worker_handle`` and
-    ``runtime_cache`` narrow to the local adapters ``wire_community`` builds,
-    so the restore module can call ``LocalRuntimeCache.warm`` without a cast.
+    unified catalog for single-process deployment.
     """
 
-    worker_handle: LocalWorkerHandle = Field(
-        description="In-process worker handle wrapping the embedded TeamManager"
-    )
-    runtime_cache: LocalRuntimeCache = Field(
-        description="In-process cache mapping team IDs to live TeamHandle instances"
-    )
     service_registry: ServiceRegistry = Field(
         description="Service discovery registry (community-specific, used by wiring)"
     )
