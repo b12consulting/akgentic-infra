@@ -134,10 +134,10 @@ class TestRuntimeCacheLifecycle:
 # ---------------------------------------------------------------------------
 
 
-class TestWebSocketTeamHandle:
+class TestWebSocketEventStream:
     """Verify WebSocket events flow from the team's EventStream."""
 
-    def test_ws_events_arrive_via_team_handle(
+    def test_ws_events_arrive_via_event_stream(
         self,
         integration_client: TestClient,
     ) -> None:
