@@ -25,7 +25,7 @@ dependencies = [
     "akgentic-catalog>=2.3.0",
     "akgentic-agent>=1.10.0",
     "akgentic-llm>=2.6.1",
-    "akgentic-tool>=1.14.0",
+    "akgentic-tool>=1.14.1",
     # Pin away from FastAPI 0.137: its include_router wraps mounted routers in a lazy
     # `_IncludedRouter` instead of flattening child APIRoutes into `app.routes`. That
     # breaks the owner-or-admin gate attachment (which mutates each route's
