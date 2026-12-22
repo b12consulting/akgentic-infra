@@ -186,7 +186,8 @@ def _rmtree_best_effort(target: Path, team_id: uuid.UUID) -> None:
     if not target.exists():
         return
     try:
-        # Windows only: on POSIX, chmod follows a symlink and could reach outside the tree.
+        # Only Windows refuses to delete a read-only file. Elsewhere the retry would not help,
+        # and its chmod would follow a symlink out of the tree.
         shutil.rmtree(target, onexc=_clear_read_only if sys.platform == "win32" else None)
     except Exception as exc:  # noqa: BLE001 — log-not-raise; cleanup is best-effort
         logger.warning(
