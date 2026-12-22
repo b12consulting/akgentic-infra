@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import stat
+import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -159,6 +162,12 @@ def _contained_target(
     return target
 
 
+def _clear_read_only(function: Callable[..., object], path: str, _exc: BaseException) -> None:
+    """Clear the read-only flag git sets on its objects, then repeat the failed call once."""
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
 def _rmtree_best_effort(target: Path, team_id: uuid.UUID) -> None:
     """Remove *target* recursively, logging and swallowing whatever goes wrong.
 
@@ -177,7 +186,8 @@ def _rmtree_best_effort(target: Path, team_id: uuid.UUID) -> None:
     if not target.exists():
         return
     try:
-        shutil.rmtree(target)
+        # Windows only: on POSIX, chmod follows a symlink and could reach outside the tree.
+        shutil.rmtree(target, onexc=_clear_read_only if sys.platform == "win32" else None)
     except Exception as exc:  # noqa: BLE001 — log-not-raise; cleanup is best-effort
         logger.warning(
             "Workspace cleanup failed — team_id=%s target=%s error=%s",

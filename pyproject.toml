@@ -21,7 +21,7 @@ keywords = ["agents", "ai", "akgentic", "infrastructure"]
 
 dependencies = [
     "akgentic-core>=1.6.0",
-    "akgentic-team>=1.14.0",
+    "akgentic-team>=1.14.1",
     "akgentic-catalog>=2.3.0",
     "akgentic-agent>=1.10.0",
     "akgentic-llm>=2.6.1",
@@ -59,12 +59,12 @@ ak-infra = "akgentic.infra.cli.main:app"
 # channel registry calls it directly, not only through team and catalog:
 # pymongo for MongoChannelRegistry, nagra and psycopg for PostgresChannelRegistry.
 mongo = [
-    "akgentic-team[mongo]>=1.13.0",
+    "akgentic-team[mongo]>=1.14.1",
     "akgentic-catalog[mongo]>=2.3.0",
     "pymongo>=4.0.0",
 ]
 postgres = [
-    "akgentic-team[postgres]>=1.13.0",
+    "akgentic-team[postgres]>=1.14.1",
     "akgentic-catalog[postgres]>=2.3.0",
     "nagra>=0.11",
     "psycopg[binary,pool]>=3.1",

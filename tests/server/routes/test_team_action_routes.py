@@ -622,6 +622,7 @@ def test_get_events_state_changed_message_cursor_returns_400(
 
     sender = MagicMock(spec=ActorAddress)
     sender.name = "@Manager"
+    sender.agent_id = uuid.uuid4()  # names the snapshot file
     state_changed = StateChangedMessage(sender=sender, state=SampleAgentState(task_count=1))
     subscriber.on_message(state_changed)
 
