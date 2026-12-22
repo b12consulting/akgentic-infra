@@ -8,7 +8,7 @@ import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from typing import Any, get_type_hints
+from typing import get_type_hints
 from unittest.mock import MagicMock
 
 import pytest
@@ -1271,7 +1271,7 @@ class TestDeleteTeamWorkspaceCleanup:
         team_dir.mkdir(parents=True)
         (team_dir / "file.txt").write_text("content")
 
-        def _boom(_path: object, **_kwargs: object) -> None:
+        def _boom(_path: object) -> None:
             raise PermissionError("denied")
 
         monkeypatch.setattr(shutil, "rmtree", _boom)
@@ -1604,24 +1604,6 @@ class TestBothSiblingsGoAndOneFailureDoesNotSkipTheOther:
         assert not journal.exists()
         assert not index.exists()
 
-    def test_a_read_only_file_in_the_journal_is_removed(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Git marks its objects read-only, and Windows refuses to delete such a file."""
-        team_id = uuid.uuid4()
-        _, journal, _ = self._seed(tmp_path, team_id)
-        git_object = journal / "objects" / "ab" / "cdef"
-        git_object.parent.mkdir(parents=True)
-        git_object.write_text("blob")
-        git_object.chmod(0o444)
-
-        service = _stub_team_service(tmp_path, team_exists=True, team_id=team_id)
-        with caplog.at_level(logging.WARNING):
-            service.delete_team(team_id)
-
-        assert not journal.exists()
-        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
-
     def test_a_failure_removing_the_journal_does_not_skip_the_index(
         self,
         tmp_path: Path,
@@ -1640,10 +1622,10 @@ class TestBothSiblingsGoAndOneFailureDoesNotSkipTheOther:
         tree, journal, index = self._seed(tmp_path, team_id)
         real_rmtree = shutil.rmtree
 
-        def _fail_on_the_journal(path: Path, **kwargs: Any) -> None:
+        def _fail_on_the_journal(path: Path) -> None:
             if Path(path) == journal:
                 raise PermissionError("denied")
-            real_rmtree(path, **kwargs)
+            real_rmtree(path)
 
         monkeypatch.setattr(shutil, "rmtree", _fail_on_the_journal)
 

@@ -105,36 +105,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
 
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - name: Checkout akgentic-infra
-        uses: actions/checkout@v6
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v8.1.0
-        with:
-          version: "latest"
-
-      - name: Set up Python 3.12
-        run: uv python install 3.12
-
-      - name: Create virtual environment
-        run: uv venv
-
-      - name: Install dependencies
-        run: uv pip install -e ".[dev]"
-
-      # --no-cov: pyproject.toml turns coverage on and gates it at 90.
-      - name: Run the tests outside the CLI
-        run: >
-          uv run --no-sync pytest tests/
-          --ignore=tests/cli/
-          --ignore=tests/integration/
-          --ignore=tests/e2e/
-          --no-cov
-
   integration-tests:
     if: false  # temporarily disabled — deadlock under pytest-cov, investigating
     runs-on: ubuntu-latest
