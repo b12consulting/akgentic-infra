@@ -660,6 +660,8 @@ The same rule holds for every protocol on the container. `TeamService` is the en
 | `GET`    | `/library/memories`             | List the user's memories, those an agent deleted included |
 | `POST`   | `/library/skills`               | Create a skill, shared if an administrator asks for it |
 | `POST`   | `/library/memories`             | Create a memory                      |
+| `GET`    | `/library/skills/export`        | Download the user's skills and the shared ones as a JSON file |
+| `POST`   | `/library/skills/import`        | Create the skills of such a file, at most 5 MB; `?shared=true` for an administrator |
 | `PUT`    | `/library/skills/{record_id}`   | Update a skill                       |
 | `PUT`    | `/library/memories/{record_id}` | Update a memory                      |
 | `GET`    | `/library/{kind}/{record_id}`   | Get a full record; `kind` is `skills` or `memories` |

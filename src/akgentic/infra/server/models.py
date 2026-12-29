@@ -449,3 +449,26 @@ class SkillResponse(SkillSummaryResponse):
     """A full skill."""
 
     content: str
+
+
+class SkillFileEntry(_LibraryBody):
+    """One skill of an exported file."""
+
+    name: str
+    description: str
+    content: str
+    scope_id: str
+
+
+class SkippedSkill(BaseModel):
+    """A skill of the file that was not created. ``reason`` is shown to the user."""
+
+    name: str
+    reason: str
+
+
+class SkillImportResponse(BaseModel):
+    """Response body for POST /library/skills/import, in the order of the file."""
+
+    imported: list[str]
+    skipped: list[SkippedSkill]

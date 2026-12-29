@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Depends, Request
-from pydantic import ValidationError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import FailFast, TypeAdapter, ValidationError
 
 from akgentic.infra.server.auth import RequestUser, get_request_user
 from akgentic.infra.server.models import (
@@ -16,8 +16,11 @@ from akgentic.infra.server.models import (
     MemoryRequest,
     MemoryResponse,
     RestoreRequest,
+    SkillFileEntry,
+    SkillImportResponse,
     SkillResponse,
     SkillSummaryResponse,
+    SkippedSkill,
     UpdateMemoryRequest,
     UpdateSkillRequest,
 )
@@ -29,6 +32,7 @@ from akgentic.tool.library import (
     Library,
     MemoryRecord,
     RecordNotFoundError,
+    RuleRefusedError,
     Scope,
     SkillRecord,
     SkillSummary,
@@ -39,6 +43,12 @@ router = APIRouter(prefix="/library", tags=["library"])
 
 Kind = Literal["skills", "memories"]
 _RECORDS = {"skills": SkillRecord, "memories": MemoryRecord}
+
+_MAX_IMPORT_SIZE = 5 * 1024 * 1024
+# Without FailFast, a hostile file collects millions of errors.
+_SKILL_FILE: TypeAdapter[list[SkillFileEntry]] = TypeAdapter(
+    Annotated[list[SkillFileEntry], FailFast()]
+)
 
 
 def _library(request: Request) -> Iterator[Library]:
@@ -83,6 +93,55 @@ def _update(
     return library.update(record, caller, expected_version=body.expected_version)
 
 
+async def _read_file(request: Request) -> bytes:
+    """Return the body, and stop reading it past the limit."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > _MAX_IMPORT_SIZE:
+            raise HTTPException(status_code=413, detail="The file has more than 5 MB.")
+    return bytes(data)
+
+
+def _file_entry(library: Library, summary: SkillSummary, caller: Caller) -> SkillFileEntry:
+    skill = cast(SkillRecord, library.get(summary.id, caller))
+    return SkillFileEntry(
+        name=skill.name,
+        description=skill.description,
+        content=skill.content,
+        scope_id=skill.scope.scope_id,
+    )
+
+
+def _import_skill(
+    library: Library,
+    entry: SkillFileEntry,
+    owner: str,
+    original: SkillSummary | None,
+    caller: Caller,
+) -> str | None:
+    """Create the skill, or return why it is skipped. *original* is the shared one of its name."""
+    if (
+        original
+        and original.description == entry.description
+        and _file_entry(library, original, caller) == entry
+    ):
+        return "An identical shared skill already exists."
+    record = SkillRecord(
+        owner=owner,
+        author=caller.author,
+        name=entry.name,
+        description=entry.description,
+        content=entry.content,
+        scope=Scope(scope_id=entry.scope_id),
+    )
+    try:
+        library.create(record, caller)
+    except RuleRefusedError as refusal:
+        return str(refusal)
+    return None
+
+
 @router.get("/skills", response_model=list[SkillSummaryResponse])
 def list_skills(library: LibraryDep, caller: CallerDep) -> list[SkillSummary]:
     """List the user's skills and every shared one, without their content."""
@@ -120,6 +179,57 @@ def create_memory(body: MemoryRequest, library: LibraryDep, caller: CallerDep) -
         scope=_scope(body.scope),
     )
     return library.create(record, caller)
+
+
+@router.get("/skills/export")
+def export_skills(library: LibraryDep, caller: CallerDep) -> Response:
+    """Return the skills as a file. A personal one hides the shared one of its name."""
+    chosen: dict[tuple[str, str], SkillSummary] = {}
+    for skill in library.list_skills(caller.author.user_id):
+        key = (skill.name, skill.scope.scope_id)
+        if not skill.scope.metadata and (key not in chosen or skill.owner != SHARED_SCOPE):
+            chosen[key] = skill
+    entries = [_file_entry(library, chosen[key], caller) for key in sorted(chosen)]
+    return Response(
+        _SKILL_FILE.dump_json(entries, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="skills.json"'},
+    )
+
+
+@router.post("/skills/import")
+def import_skills(
+    library: LibraryDep,
+    caller: CallerDep,
+    file: Annotated[bytes, Depends(_read_file)],
+    shared: bool = False,
+) -> SkillImportResponse:
+    """Create the skills of an exported file. Nothing is ever replaced."""
+    try:
+        entries = _SKILL_FILE.validate_json(file)
+    except ValidationError as error:
+        detail = (
+            "The file must be a JSON list of skills, "
+            "each with a name, a description, a content and a scope_id."
+        )
+        raise HTTPException(status_code=422, detail=detail) from error
+    owner = SHARED_SCOPE if shared else caller.author.user_id
+    # ``Library`` refuses a second copy for the same owner, but not a personal copy of a
+    # shared skill, which would hide it.
+    originals = {
+        (skill.name, skill.scope.scope_id): skill
+        for skill in ([] if shared else library.list_skills(owner))
+        if skill.owner == SHARED_SCOPE
+    }
+    result = SkillImportResponse(imported=[], skipped=[])
+    for entry in entries:
+        original = originals.get((entry.name, entry.scope_id))
+        reason = _import_skill(library, entry, owner, original, caller)
+        if reason is None:
+            result.imported.append(entry.name)
+        else:
+            result.skipped.append(SkippedSkill(name=entry.name, reason=reason))
+    return result
 
 
 @router.put("/skills/{record_id}", response_model=SkillResponse)
