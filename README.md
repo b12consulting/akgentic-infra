@@ -387,6 +387,7 @@ These are defined in the framework packages, not in infra, but a tier chooses or
 | `EventStore`      | `akgentic.team.ports`                             | Durable storage for events, team process state, agent state | `YamlEventStore`, or `MongoEventStore` / `NagraEventStore` with `AKGENTIC_PERSISTENCE_BACKEND=mongo` / `postgres` (`akgentic-team`) | `persistence.py` via `wiring.py` |
 | `ServiceRegistry` | `akgentic.team.ports`                             | Which worker instances are live and which teams each hosts  | `NullServiceRegistry` (`akgentic-team`)                                                  | `wiring.py` |
 | `EntryRepository` | `akgentic.catalog.repositories.base`              | Storage backend for unified catalog `Entry` rows            | `YamlEntryRepository`, or `MongoEntryRepository` / `PostgresEntryRepository` with `AKGENTIC_PERSISTENCE_BACKEND=mongo` / `postgres` (`akgentic-catalog`) | `persistence.py` via `wiring.py` |
+| `LibraryStore`    | `akgentic.tool.library`                           | Storage of the users' memories and skills, registered once per process | `YamlLibraryStore`, or `MongoLibraryStore` / `PostgresLibraryStore` with `AKGENTIC_PERSISTENCE_BACKEND=mongo` / `postgres` (`akgentic-tool`) | `persistence.py` via `wiring.py` |
 | `EventSubscriber` | `akgentic.core.orchestrator`                      | Orchestrator lifecycle and message hooks                    | `TelemetrySubscriber`, `EventStreamSubscriber`, `ChannelDispatcher`, `RuntimeCacheEvictionSubscriber` (`adapters/shared`) | `wiring.py` → `TeamManager(subscribers=...)` |
 
 ## Server Architecture
@@ -1114,6 +1115,7 @@ All settings are loaded from environment variables prefixed with `AKGENTIC_`.
 | `AKGENTIC_DESCRIPTION_MODEL`   | `gpt-6-luna` (`DEFAULT_LLM_MODEL`) | Model of the team-description generator. Empty turns the generator off. |
 | `AKGENTIC_TEAM_DELETE_MODE`    | `hard`        | What deleting a team does to its **record** (`Process`, events, agent states): `hard` purges it, `soft` retires it with status `DELETED`. The workspace trees are the other half — `AKGENTIC_WORKSPACE_DELETE_MODE`. Workers read the same variable. A retired team answers 404 like a purged one. |
 | `AKGENTIC_WORKSPACE_DELETE_MODE` | `hard`      | What deleting a team does to its **workspace trees**: `hard` removes the team's own tree, `soft` keeps every tree on disk. Independent of `AKGENTIC_TEAM_DELETE_MODE` by design: soft record + hard workspace keeps a recoverable record whose files are gone; hard record + soft workspace leaves trees on disk with no record pointing at them, and nothing reclaims them later. |
+| `AKGENTIC_LIBRARY_ENABLED`     | `true`        | Whether agents may use the library of memories and skills. Workers read the same variable. |
 
 #### Reaching the server from elsewhere
 
@@ -1140,11 +1142,12 @@ The host check does not support IPv6 addresses such as `[::1]`: use `localhost`.
 | `AKGENTIC_WORKSPACES_ROOT`     | `workspaces`   | Root directory for team workspace storage |
 | `AKGENTIC_EVENT_STORE_PATH`    | `data/event_store` | Root directory for event store persistence |
 | `AKGENTIC_CATALOG_PATH`        | `data/catalog` | Catalog directory for team/agent/tool/template definitions |
+| `AKGENTIC_LIBRARY_PATH`        | `data/library` | Root directory for memories and skills. Applies to the `yaml` backend only |
 | `AKGENTIC_CHANNEL_REGISTRY_PATH` | `None`      | Path to channel registry YAML; disabled when unset. Applies to the `yaml` backend only; ignored on `mongo` and `postgres`, which keep the bindings in the database |
-| `AKGENTIC_PERSISTENCE_BACKEND` | `yaml`         | `yaml`, `mongo` or `postgres`. Selects the backend for the team event store, the catalog and the channel bindings; see [Database persistence](#database-persistence-community-tier) |
+| `AKGENTIC_PERSISTENCE_BACKEND` | `yaml`         | `yaml`, `mongo` or `postgres`. Selects the backend for the team event store, the catalog, the channel bindings and the library; see [Database persistence](#database-persistence-community-tier) |
 | `AKGENTIC_POSTGRES_DSN`        | `None`         | `postgresql://user:password@host:port/db`. Required when the backend is `postgres`, ignored otherwise. Held as a secret: it never appears in the settings' `repr` |
 | `AKGENTIC_MONGODB_URI`         | `None`         | `mongodb://…` or `mongodb+srv://…`. Required when the backend is `mongo`, ignored otherwise. Held as a secret |
-| `AKGENTIC_MONGODB_DATABASE_NAME` | `akgentic`   | MongoDB database for the team events, the catalog (collection `catalog_entries`) and the channel bindings (collection `channel_users`) |
+| `AKGENTIC_MONGODB_DATABASE_NAME` | `akgentic`   | MongoDB database for the team events, the catalog (collection `catalog_entries`), the channel bindings (collection `channel_users`) and the library (collections `library_*`) |
 
 The persistence fields carry enterprise's names (`persistence_backend`,
 `postgres_dsn`, `mongodb_uri`, `mongodb_database_name`) under this tier's
@@ -1152,16 +1155,17 @@ The persistence fields carry enterprise's names (`persistence_backend`,
 
 #### Database persistence (community tier)
 
-By default the community tier keeps team state under `AKGENTIC_EVENT_STORE_PATH`
-and the catalog under `AKGENTIC_CATALOG_PATH`, as YAML files. With
-`AKGENTIC_PERSISTENCE_BACKEND=mongo` or `postgres` both move to that database,
-and the two path settings are ignored. The channel bindings follow the backend
+By default the community tier keeps team state under `AKGENTIC_EVENT_STORE_PATH`,
+the catalog under `AKGENTIC_CATALOG_PATH` and the library of memories and skills
+under `AKGENTIC_LIBRARY_PATH`, as YAML files. With
+`AKGENTIC_PERSISTENCE_BACKEND=mongo` or `postgres` all three move to that database,
+and the three path settings are ignored. The channel bindings follow the backend
 too, beside the teams they point at:
 
-| Backend    | Team events (`akgentic-team`) | Catalog (`akgentic-catalog`) | Channel bindings | Extra |
-|------------|-------------------------------|------------------------------|------------------|-------|
-| `mongo`    | `MongoEventStore`             | `MongoEntryRepository`       | `MongoChannelRegistry` (collection `channel_users`) | `akgentic-infra[mongo]` |
-| `postgres` | `NagraEventStore`             | `PostgresEntryRepository`    | `PostgresChannelRegistry` (table `channel_users`) | `akgentic-infra[postgres]` |
+| Backend    | Team events (`akgentic-team`) | Catalog (`akgentic-catalog`) | Channel bindings | Library (`akgentic-tool`) | Extra |
+|------------|-------------------------------|------------------------------|------------------|---------------------------|-------|
+| `mongo`    | `MongoEventStore`             | `MongoEntryRepository`       | `MongoChannelRegistry` (collection `channel_users`) | `MongoLibraryStore` | `akgentic-infra[mongo]` |
+| `postgres` | `NagraEventStore`             | `PostgresEntryRepository`    | `PostgresChannelRegistry` (table `channel_users`) | `PostgresLibraryStore` | `akgentic-infra[postgres]` |
 
 **MongoDB**
 
@@ -1180,15 +1184,17 @@ too, beside the teams they point at:
 **PostgreSQL**
 
 1. Install the extra: `pip install "akgentic-infra[postgres]"`.
-2. Create the tables once per database. The three scripts are idempotent and
-   read `DB_CONN_STRING_PERSISTENCE`:
+2. Create the tables of every package. The password in the variable must be
+   percent-encoded, because the driver's errors quote part of a string it misreads:
 
    ```bash
    export DB_CONN_STRING_PERSISTENCE=postgresql://akgentic:secret@localhost:5432/akgentic
-   python -m akgentic.team.scripts.init_db
-   python -m akgentic.catalog.scripts.init_db
    python -m akgentic.infra.scripts.init_db
    ```
+
+   Run it again after an update: it adds only what is missing. A deployment older
+   than the library needs it once. Until then only the library fails, with a
+   missing table.
 
 3. Seed the catalog, e.g. `ak-catalog --backend postgres import <bundle.yaml>`.
 4. Start the server with:
@@ -1207,9 +1213,9 @@ Notes:
   (collection / table `channel_users`) and `AKGENTIC_CHANNEL_REGISTRY_PATH` is
   ignored. Workspaces (`AKGENTIC_WORKSPACES_ROOT`) stay on the filesystem on
   every backend.
-- On `postgres` the server creates no table: until
-  `python -m akgentic.infra.scripts.init_db` has run against the database, every
-  channel message fails with `relation "channel_users" does not exist`.
+- On `postgres` the server creates no table: until the command of step 2 has run,
+  every operation fails with an error such as
+  `relation "channel_users" does not exist`.
 - Switching an existing deployment from `yaml` to a database carries no channel
   bindings over — there is no copy tool, so each chat starts a new team on its
   next message. Teams do not carry over either unless you copy them yourself.
@@ -1217,7 +1223,7 @@ Notes:
   database. Each server restores the teams it finds `RUNNING` at boot, so two
   servers on one database would run the same team twice.
 - Code that composes its own server can bypass the setting for one store with
-  `wire_community(settings, event_store=..., catalog_repository=..., channel_registry=...)`.
+  `wire_community(settings, event_store=..., catalog_repository=..., channel_registry=..., library_store=...)`.
   The same call takes `telemetry_subscriber=...`, an `EventSubscriber` instance that
   replaces the stock `TelemetrySubscriber` and nothing else; `create_server_app`
   passes it through.
@@ -1226,12 +1232,13 @@ Notes:
 
 Worker settings use the `AKGENTIC_WORKER_` prefix (`AKGENTIC_WORKER_HOST`, `_PORT`,
 `_LOG_LEVEL`, `_SHUTDOWN_DRAIN_TIMEOUT`, `_SHUTDOWN_PRE_DRAIN_DELAY`, `_WORKER_LABELS`).
-One worker setting is the exception and reads an **un-prefixed** variable, the same one
+Two worker settings are the exception and read an **un-prefixed** variable, the same one
 the server reads, so the two processes cannot disagree:
 
 | Variable | Default | Description |
 |---|---|---|
 | `AKGENTIC_TEAM_DELETE_MODE` | `hard` | The record half of a team deletion (`hard` purges, `soft` retires). `AKGENTIC_WORKER_TEAM_DELETE_MODE` is **not** read. The worker has no workspace setting: only the server removes trees. |
+| `AKGENTIC_LIBRARY_ENABLED` | `true` | Whether agents may use the library of memories and skills. `AKGENTIC_WORKER_LIBRARY_ENABLED` is **not** read. |
 
 ### Document reader (tool-owned variables)
 

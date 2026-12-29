@@ -41,6 +41,7 @@ class TestDefaultValues:
         assert settings.shutdown_pre_drain_delay == 0
         assert settings.worker_labels == {}
         assert settings.team_delete_mode is DeleteMode.HARD
+        assert settings.library_enabled is True
 
 
 class TestEnvVarOverride:
@@ -182,6 +183,7 @@ class TestModelStructure:
             "shutdown_pre_drain_delay",
             "worker_labels",
             "team_delete_mode",
+            "library_enabled",
         }
         assert fields == expected, (
             f"WorkerSettings fields mismatch: got {fields}, expected {expected}"
@@ -224,3 +226,23 @@ class TestTeamDeleteMode:
 
     def test_has_no_workspace_delete_mode(self) -> None:
         assert "workspace_delete_mode" not in WorkerSettings.model_fields
+
+
+class TestLibraryEnabled:
+    """The library's switch, read from the server's un-prefixed variable."""
+
+    def test_reads_the_unprefixed_variable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("AKGENTIC_LIBRARY_ENABLED", "false")
+        assert WorkerSettings().library_enabled is False
+
+    @pytest.mark.parametrize("name", ["AKGENTIC_WORKER_LIBRARY_ENABLED", "LIBRARY_ENABLED"])
+    def test_another_variable_is_not_read(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+        monkeypatch.setenv(name, "false")
+        assert WorkerSettings().library_enabled is True
+
+    def test_construction_by_field_name_wins_over_the_environment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert WorkerSettings(library_enabled=False).library_enabled is False
+        monkeypatch.setenv("AKGENTIC_LIBRARY_ENABLED", "true")
+        assert WorkerSettings(library_enabled=False).library_enabled is False

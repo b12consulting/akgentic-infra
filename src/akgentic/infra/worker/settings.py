@@ -11,9 +11,12 @@ from akgentic.team.models import DeleteMode
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
-# The one variable the record half of a deletion is read from, by the server
-# and the worker alike — deliberately without the worker's prefix.
-_TEAM_DELETE_MODE_ENV = "AKGENTIC_TEAM_DELETE_MODE"
+# The variables the server reads too — deliberately without the worker's prefix,
+# so the server and the workers cannot disagree.
+_UNPREFIXED = {
+    "team_delete_mode": "AKGENTIC_TEAM_DELETE_MODE",
+    "library_enabled": "AKGENTIC_LIBRARY_ENABLED",
+}
 
 
 class WorkerSettings(BaseSettings):
@@ -21,7 +24,8 @@ class WorkerSettings(BaseSettings):
 
     Contains only settings common to all deployment tiers.
     All fields can be overridden via environment variables prefixed with ``AKGENTIC_WORKER_``,
-    except ``team_delete_mode``, which reads the un-prefixed ``AKGENTIC_TEAM_DELETE_MODE``.
+    except ``team_delete_mode`` and ``library_enabled``, which read the server's un-prefixed
+    ``AKGENTIC_TEAM_DELETE_MODE`` and ``AKGENTIC_LIBRARY_ENABLED``.
 
     **There is no workspaces-root knob here, deliberately.** The tree's location
     is the tool's own ``AKGENTIC_WORKSPACES_ROOT``, read wherever a card binds.
@@ -88,13 +92,13 @@ class WorkerSettings(BaseSettings):
     # A plain string alias, not ``AliasChoices(..., "team_delete_mode")``:
     # pydantic-settings looks every alias choice up in the environment, so a
     # field-name choice would also read a bare ``TEAM_DELETE_MODE`` variable.
-    # Construction by field name is kept by ``_accept_team_delete_mode_by_name``
+    # Construction by field name is kept by ``_accept_unprefixed_fields_by_name``
     # below, not by ``validate_by_name``: with that flag on, pydantic-settings
     # also reads ``env_prefix + field_name`` — the very
     # ``AKGENTIC_WORKER_TEAM_DELETE_MODE`` this field must not read.
     team_delete_mode: DeleteMode = Field(
         default=DeleteMode.HARD,
-        validation_alias=_TEAM_DELETE_MODE_ENV,
+        validation_alias=_UNPREFIXED["team_delete_mode"],
         description=(
             "What deleting a team does to its record (Process, events, agent "
             "states): 'hard' purges it, 'soft' retires it with status DELETED. "
@@ -107,6 +111,14 @@ class WorkerSettings(BaseSettings):
             "recovered but its files are gone; hard record + soft workspace "
             "leaves the trees on disk with no record pointing at them, and "
             "nothing reclaims them later."
+        ),
+    )
+    library_enabled: bool = Field(
+        default=True,
+        validation_alias=_UNPREFIXED["library_enabled"],
+        description=(
+            "Whether agents may use the library of memories and skills. Read from "
+            "the un-prefixed AKGENTIC_LIBRARY_ENABLED, the same variable the server reads"
         ),
     )
 
@@ -126,14 +138,16 @@ class WorkerSettings(BaseSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def _accept_team_delete_mode_by_name(cls, data: object) -> object:
+    def _accept_unprefixed_fields_by_name(cls, data: object) -> object:
         """Let ``WorkerSettings(team_delete_mode=...)`` construct by field name.
 
         An init keyword wins over the environment, as it does for every other
         field: the value is moved onto the alias key, replacing whatever the
         environment put there.
         """
-        if isinstance(data, dict) and "team_delete_mode" in data:
+        if isinstance(data, dict):
             data = dict(data)
-            data[_TEAM_DELETE_MODE_ENV] = data.pop("team_delete_mode")
+            for name, variable in _UNPREFIXED.items():
+                if name in data:
+                    data[variable] = data.pop(name)
         return data

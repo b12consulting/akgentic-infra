@@ -254,6 +254,13 @@ class ServerSettings(BaseSettings):
             "process that removes trees."
         ),
     )
+    library_enabled: bool = Field(
+        default=True,
+        description=(
+            "Whether agents may use the library of memories and skills. Workers "
+            "read the same AKGENTIC_LIBRARY_ENABLED variable"
+        ),
+    )
 
 
 class CommunitySettings(ServerSettings):
@@ -293,6 +300,12 @@ class CommunitySettings(ServerSettings):
         default=Path("data/catalog"),
         description="Catalog directory for team/agent/tool/template definitions",
     )
+    library_path: Path = Field(
+        default=Path("data/library"),
+        description=(
+            "Root directory for memories and skills, used by the 'yaml' persistence backend only"
+        ),
+    )
     channel_registry_path: Path | None = Field(
         default=None,
         description=(
@@ -316,16 +329,16 @@ class CommunitySettings(ServerSettings):
     persistence_backend: PersistenceBackend = Field(
         default=PersistenceBackend.YAML,
         description=(
-            "Where the community tier keeps team state, the catalog and the "
-            "channel registry: 'yaml' (the default — event_store_path, "
-            "catalog_path and channel_registry_path on the local filesystem), "
-            "'mongo' (MongoEventStore, MongoEntryRepository and "
-            "MongoChannelRegistry in mongodb_database_name at mongodb_uri; needs "
-            "the akgentic-infra[mongo] extra) or 'postgres' (NagraEventStore, "
-            "PostgresEntryRepository and PostgresChannelRegistry against "
-            "postgres_dsn; needs the akgentic-infra[postgres] extra). The three "
-            "stores move together. Only the workspaces stay on the filesystem "
-            "under every backend."
+            "Where the community tier keeps team state, the catalog, the channel "
+            "registry and the library: 'yaml' (the default — event_store_path, "
+            "catalog_path, channel_registry_path and library_path on the local "
+            "filesystem), 'mongo' (MongoEventStore, MongoEntryRepository, "
+            "MongoChannelRegistry and MongoLibraryStore in mongodb_database_name "
+            "at mongodb_uri; needs the akgentic-infra[mongo] extra) or 'postgres' "
+            "(NagraEventStore, PostgresEntryRepository, PostgresChannelRegistry "
+            "and PostgresLibraryStore against postgres_dsn; needs the "
+            "akgentic-infra[postgres] extra). The four stores move together. Only "
+            "the workspaces stay on the filesystem under every backend."
         ),
     )
     postgres_dsn: SecretStr | None = Field(
@@ -334,11 +347,9 @@ class CommunitySettings(ServerSettings):
             "libpq DSN (postgresql://user:password@host:port/db) used when "
             "persistence_backend is 'postgres'; required then, ignored otherwise. "
             "The tables must already exist: run "
-            "'python -m akgentic.team.scripts.init_db', "
-            "'python -m akgentic.catalog.scripts.init_db' and "
-            "'python -m akgentic.infra.scripts.init_db' (creates channel_users; "
-            "all three read DB_CONN_STRING_PERSISTENCE) once per database before "
-            "starting the server."
+            "'python -m akgentic.infra.scripts.init_db', which reads "
+            "DB_CONN_STRING_PERSISTENCE, before starting the server and again "
+            "after an update."
         ),
     )
     mongodb_uri: SecretStr | None = Field(
@@ -354,8 +365,9 @@ class CommunitySettings(ServerSettings):
         pattern=_MONGODB_DB_NAME_PATTERN,
         description=(
             "MongoDB database holding the team events, the catalog (collection "
-            "'catalog_entries') and the channel bindings (collection "
-            "'channel_users') when persistence_backend is 'mongo'."
+            "'catalog_entries'), the channel bindings (collection "
+            "'channel_users') and the library (collections 'library_*') when "
+            "persistence_backend is 'mongo'."
         ),
     )
 

@@ -11,6 +11,7 @@ import pytest
 import yaml
 from akgentic.catalog import ENV_VAR as CATALOG_PREFIXES_ENV_VAR
 from akgentic.catalog import reset_allowed_prefixes
+from akgentic.tool.library import unregister_library_store
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -283,6 +284,19 @@ def _isolate_persistence_backend(monkeypatch: pytest.MonkeyPatch) -> None:
         "AKGENTIC_MONGODB_DATABASE_NAME",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_library(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Clear the library's variables, and the store that wiring sets for the whole process."""
+    for name in (
+        "AKGENTIC_LIBRARY_ENABLED",
+        "AKGENTIC_LIBRARY_PATH",
+        "AKGENTIC_WORKER_LIBRARY_ENABLED",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    yield
+    unregister_library_store()
 
 
 @pytest.fixture()

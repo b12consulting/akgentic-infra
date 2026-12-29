@@ -22,6 +22,8 @@ import pytest
 from akgentic.catalog import YamlEntryRepository
 from akgentic.team.models import DeleteMode, TeamStatus
 from akgentic.team.repositories.yaml import YamlEventStore
+from akgentic.tool.library import get_library_store
+from akgentic.tool.library.backends.yaml import YamlLibraryStore
 from pydantic import ValidationError
 
 from akgentic.infra import persistence
@@ -41,8 +43,9 @@ from akgentic.infra.server.settings import CommunitySettings, PersistenceBackend
 from akgentic.infra.wiring import wire_community
 from tests.conftest import _seed_catalog
 
-DSN = "postgresql://akgentic:s3cret-pw@localhost:5432/akgentic"
-MONGODB_URI = "mongodb://akgentic:s3cret-pw@localhost:27017"
+# ``.invalid`` never resolves: a spec that opens a connection fails, and reaches no database.
+DSN = "postgresql://akgentic:s3cret-pw@db.invalid:5432/akgentic"
+MONGODB_URI = "mongodb://akgentic:s3cret-pw@db.invalid:27017"
 
 # The suite-wide ``_isolate_persistence_backend`` fixture (tests/conftest.py)
 # keeps an operator's AKGENTIC_PERSISTENCE_* / connection-string exports out.
@@ -256,6 +259,13 @@ class TestMongoStores:
         mongo_stores(db, delete_mode=DeleteMode.HARD, auto_create_indexes=False)
         assert set(db["channel_users"].index_information()) <= {"_id_"}
 
+    def test_library_is_mongo_on_the_same_database(self, db: Any) -> None:
+        from akgentic.tool.library.backends.mongo import MongoLibraryStore
+
+        library = mongo_stores(db, delete_mode=DeleteMode.HARD).library_store
+        assert isinstance(library, MongoLibraryStore)
+        assert library._skills.database is db
+
 
 class TestPostgresStores:
     """``postgres_stores`` builds both Nagra stores on the DSN without a database."""
@@ -290,6 +300,13 @@ class TestPostgresStores:
         assert isinstance(registry, ChannelRegistry)
         assert isinstance(registry, PostgresChannelRegistry)
         assert registry._dsn == DSN
+
+    def test_library_is_postgres_on_the_dsn(self) -> None:
+        from akgentic.tool.library.backends.postgres import PostgresLibraryStore
+
+        library = postgres_stores(DSN, delete_mode=DeleteMode.HARD).library_store
+        assert isinstance(library, PostgresLibraryStore)
+        assert library._dsn == DSN
 
 
 def test_public_builders_do_not_probe_for_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -362,6 +379,13 @@ class _FalsyChannelRegistry(YamlChannelRegistry):
         return False
 
 
+class _FalsyLibraryStore(YamlLibraryStore):
+    """A valid library store that is falsy."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
 class TestInjectedStoreIsKeptEvenWhenFalsy:
     """The overlay tests ``is not None``: a falsy injected store still wins."""
 
@@ -382,6 +406,11 @@ class TestInjectedStoreIsKeptEvenWhenFalsy:
         injected = _FalsyEntryRepository(root=tmp_path / "injected_catalog")
         stores = build_stores(_yaml_settings(tmp_path), catalog_repository=injected)
         assert stores.catalog_repository is injected
+
+    def test_a_falsy_injected_library_is_kept(self, tmp_path: Path) -> None:
+        injected = _FalsyLibraryStore(tmp_path / "injected_library")
+        stores = build_stores(_yaml_settings(tmp_path), library_store=injected)
+        assert stores.library_store is injected
 
 
 # A plain install, simulated in a fresh interpreter: every database driver is made
@@ -454,6 +483,16 @@ class TestBuildStoresYaml:
         registry = build_stores(_yaml_settings(tmp_path)).channel_registry
         assert isinstance(registry, YamlChannelRegistry)
         assert registry._path is None
+
+    def test_three_stores_injected_still_builds_the_library(self, tmp_path: Path) -> None:
+        library = build_stores(
+            _yaml_settings(tmp_path, library_path=tmp_path / "library"),
+            event_store=YamlEventStore(data_dir=tmp_path / "injected_events"),
+            catalog_repository=YamlEntryRepository(root=tmp_path / "injected_catalog"),
+            channel_registry=YamlChannelRegistry(registry_path=tmp_path / "injected.yaml"),
+        ).library_store
+        assert isinstance(library, YamlLibraryStore)
+        assert library._root == tmp_path / "library"
 
 
 class TestBuildStoresPostgres:
@@ -659,19 +698,22 @@ class TestMissingBackendExtra:
 
     @pytest.mark.usefixtures("without_extras")
     def test_both_stores_injected_needs_no_extra(self, tmp_path: Path) -> None:
-        """All three stores injected: nothing is built and no extra is probed."""
+        """All four stores injected: nothing is built and no extra is probed."""
         store = YamlEventStore(data_dir=tmp_path / "injected_events")
         repo = YamlEntryRepository(root=tmp_path / "injected_catalog")
         registry = YamlChannelRegistry(registry_path=tmp_path / "injected.yaml")
+        library = YamlLibraryStore(tmp_path / "injected_library")
         stores = build_stores(
             _mongo_settings(tmp_path),
             event_store=store,
             catalog_repository=repo,
             channel_registry=registry,
+            library_store=library,
         )
         assert stores.event_store is store
         assert stores.catalog_repository is repo
         assert stores.channel_registry is registry
+        assert stores.library_store is library
 
     @pytest.mark.usefixtures("without_extras")
     @pytest.mark.parametrize("factory", [_postgres_settings, _mongo_settings])
@@ -725,20 +767,23 @@ class TestWireCommunityOverrides:
     def test_injected_stores_win_over_a_database_setting(
         self, tmp_path: Path, factory: Any
     ) -> None:
-        """With all three stores injected, no database store is built."""
+        """With all four stores injected, no database store is built."""
         store = _RecordingEventStore(data_dir=tmp_path / "injected_events")
         repo = YamlEntryRepository(root=tmp_path / "injected_catalog")
         registry = YamlChannelRegistry(registry_path=tmp_path / "injected.yaml")
+        library = YamlLibraryStore(tmp_path / "injected_library")
         services = wire_community(
             factory(tmp_path),
             event_store=store,
             catalog_repository=repo,
             channel_registry=registry,
+            library_store=library,
         )
         try:
             assert services.event_store is store
             assert services.catalog._repository is repo
             assert services.channel_registry is registry
+            assert get_library_store() is library
         finally:
             services.team_manager._actor_system.shutdown(timeout=5)
 

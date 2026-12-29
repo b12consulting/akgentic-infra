@@ -1,25 +1,15 @@
-"""Init-container entry point that creates the channel bindings table.
+"""Create every Postgres table of the server: ``python -m akgentic.infra.scripts.init_db``.
 
-Runs :func:`akgentic.infra.adapters.shared.postgres_channel_registry.init_db`
-against the Postgres instance named by ``DB_CONN_STRING_PERSISTENCE`` — the
-same variable as ``akgentic.team.scripts.init_db`` and
-``akgentic.catalog.scripts.init_db``, so one ``.env`` drives all three:
+Runs the ``init_db`` of team, catalog, infra and tool, in that order, on the
+database of ``DB_CONN_STRING_PERSISTENCE``. The server creates no table, so this
+is a deployment step, to run again after an update: it adds only what is missing.
 
-    command: ["python", "-m", "akgentic.infra.scripts.init_db"]
+Each package commits on its own. After a failure, the tables already created
+stay, and running the command again completes them.
 
-The server never creates the ``channel_users`` table; this script is the
-deployment step that does. It is idempotent, so re-running it against an
-initialized database is safe.
-
-The DSN must start with ``postgresql://``. The scheme is checked here, before
-Nagra sees the value, because Nagra's error for any other scheme echoes the
-whole DSN — password included. The log line names the variable and the
-required scheme, never the value.
-
-Exit codes:
-    0 — the table and its indexes were created or already present
-    2 — ``DB_CONN_STRING_PERSISTENCE`` is unset or not a ``postgresql://`` DSN
-    1 — any other failure (Nagra not installed, connection refused, SQL error)
+Exit codes: 0 on success, 2 when the variable is unset or does not start with
+``postgresql://``, 1 on any other failure. The password in the variable must be
+percent-encoded: the driver's errors quote part of a string it misreads.
 """
 
 from __future__ import annotations
@@ -34,42 +24,64 @@ _SCHEME = "postgresql://"
 logger = logging.getLogger(__name__)
 
 
+# Each step imports its own function: this module must import without a driver.
+
+
+def _team(dsn: str) -> None:
+    from akgentic.team.repositories.postgres import init_db
+
+    init_db(dsn)
+
+
+def _catalog(dsn: str) -> None:
+    from akgentic.catalog.repositories.postgres import PostgresCatalogConfig, init_db
+
+    init_db(PostgresCatalogConfig(connection_string=dsn))
+
+
+def _infra(dsn: str) -> None:
+    from akgentic.infra.adapters.shared.postgres_channel_registry import init_db
+
+    init_db(dsn)
+
+
+def _tool(dsn: str) -> None:
+    from akgentic.tool.library.backends.postgres import init_db
+
+    init_db(dsn)
+
+
+_STEPS = (
+    ("akgentic-team", _team),
+    ("akgentic-catalog", _catalog),
+    ("akgentic-infra", _infra),
+    ("akgentic-tool", _tool),
+)
+
+
 def main() -> int:
-    """Create the ``channel_users`` table against the configured Postgres instance.
-
-    Returns:
-        Process exit code — 0 on success, 2 on a missing or non-Postgres DSN,
-        1 on any other error.
-    """
+    """Create the tables of each package, and return the exit code."""
     logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s - %(message)s"
     )
-
-    dsn = os.environ.get(_ENV_VAR)
-    if not dsn:
-        logger.error("%s is not set; cannot initialize the channel bindings table", _ENV_VAR)
-        return 2
+    # Checked before Nagra sees the value: its own error quotes it, password included.
+    dsn = os.environ.get(_ENV_VAR, "")
     if not dsn.startswith(_SCHEME):
-        logger.error("%s must start with '%s'", _ENV_VAR, _SCHEME)
+        logger.error("%s must be set, and start with '%s'", _ENV_VAR, _SCHEME)
         return 2
 
-    try:
-        from akgentic.infra.adapters.shared.postgres_channel_registry import init_db
-
-        init_db(dsn)
-    except ImportError as exc:
-        logger.error(
-            "Postgres backend unavailable: %s. "
-            'Install with: pip install "akgentic-infra[postgres]"',
-            exc,
-        )
-        return 1
-    except Exception:
-        logger.exception("init_db failed")
-        return 1
-
-    logger.info("Channel bindings table initialized successfully")
+    for package, create_tables in _STEPS:
+        try:
+            create_tables(dsn)
+        except ImportError as error:
+            logger.error(
+                '%s: %s. Install with: pip install "akgentic-infra[postgres]"', package, error
+            )
+            return 1
+        except Exception:
+            logger.exception("%s: the tables could not be created", package)
+            return 1
+        logger.info("%s: the tables are ready", package)
     return 0
 
 

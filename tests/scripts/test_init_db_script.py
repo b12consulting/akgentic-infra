@@ -1,90 +1,110 @@
-"""Tests for the ``akgentic.infra.scripts.init_db`` init-container entry point.
+"""Tests for ``python -m akgentic.infra.scripts.init_db``, without a database.
 
-The exit paths run without a database: the registry module's ``init_db`` is
-replaced where a call would reach one.
+The ``init_db`` of every package is replaced: none of these specs may reach one.
 """
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import subprocess
 import sys
 
 import pytest
+from akgentic.catalog.repositories.postgres import PostgresCatalogConfig
 
 import akgentic.infra.scripts.init_db as script
-from akgentic.infra.adapters.shared import postgres_channel_registry
 
 _ENV_VAR = "DB_CONN_STRING_PERSISTENCE"
-DSN = "postgresql://akgentic:s3cret-pw@localhost:5432/akgentic"
+# ``.invalid`` never resolves, in case a replacement below is missing.
+DSN = "postgresql://akgentic:s3cret-pw@db.invalid:5432/akgentic"
+
+_MODULES = {
+    "akgentic-team": "akgentic.team.repositories.postgres",
+    "akgentic-catalog": "akgentic.catalog.repositories.postgres",
+    "akgentic-infra": "akgentic.infra.adapters.shared.postgres_channel_registry",
+    "akgentic-tool": "akgentic.tool.library.backends.postgres",
+}
+_PACKAGES = list(_MODULES)
 
 
-class _InitDbSpy:
-    def __init__(self, error: BaseException | None = None) -> None:
-        self.calls: list[str] = []
-        self._error = error
+class _Steps:
+    """The four replaced functions: what they received, and the error one of them raises."""
 
-    def __call__(self, dsn: str) -> None:
-        self.calls.append(dsn)
-        if self._error is not None:
-            raise self._error
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str | PostgresCatalogConfig]] = []
+        self.errors: dict[str, Exception] = {}
+
+    def run(self, package: str, target: str | PostgresCatalogConfig) -> None:
+        self.calls.append((package, target))
+        if package in self.errors:
+            raise self.errors[package]
 
 
 @pytest.fixture
-def spy(monkeypatch: pytest.MonkeyPatch) -> _InitDbSpy:
-    spy = _InitDbSpy()
-    monkeypatch.setattr(postgres_channel_registry, "init_db", spy)
-    return spy
+def steps(monkeypatch: pytest.MonkeyPatch) -> _Steps:
+    steps = _Steps()
+    for package, module in _MODULES.items():
+        monkeypatch.setattr(
+            importlib.import_module(module),
+            "init_db",
+            lambda target, package=package: steps.run(package, target),
+        )
+    monkeypatch.setenv(_ENV_VAR, DSN)
+    return steps
 
 
-def test_unset_variable_returns_2(monkeypatch: pytest.MonkeyPatch, spy: _InitDbSpy) -> None:
-    monkeypatch.delenv(_ENV_VAR, raising=False)
-    assert script.main() == 2
-    assert spy.calls == []
-
-
-def test_non_postgresql_scheme_returns_2_without_logging_the_dsn(
-    monkeypatch: pytest.MonkeyPatch, spy: _InitDbSpy, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("value", [None, "", "postgres://u:s3cret-pw@db.invalid/db"])
+def test_an_unusable_variable_returns_2_without_logging_it(
+    monkeypatch: pytest.MonkeyPatch,
+    steps: _Steps,
+    caplog: pytest.LogCaptureFixture,
+    value: str | None,
 ) -> None:
     """Nagra's error for any other scheme echoes the DSN, so the script refuses it first."""
-    monkeypatch.setenv(_ENV_VAR, "postgres://u:pw-secret@h/db")
+    if value is None:
+        monkeypatch.delenv(_ENV_VAR)
+    else:
+        monkeypatch.setenv(_ENV_VAR, value)
     with caplog.at_level(logging.DEBUG):
         assert script.main() == 2
-    assert spy.calls == []
-    assert caplog.records
-    assert all("pw-secret" not in record.getMessage() for record in caplog.records)
-    assert "pw-secret" not in caplog.text
+    assert steps.calls == []
+    assert _ENV_VAR in caplog.text
+    assert "s3cret-pw" not in caplog.text
 
 
-def test_valid_dsn_calls_init_db_once_and_returns_0(
-    monkeypatch: pytest.MonkeyPatch, spy: _InitDbSpy
+def test_every_package_is_called_in_order_and_logged(
+    steps: _Steps, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setenv(_ENV_VAR, DSN)
-    assert script.main() == 0
-    assert spy.calls == [DSN]
+    with caplog.at_level(logging.INFO, logger=script.__name__):
+        assert script.main() == 0
+    assert steps.calls == [
+        ("akgentic-team", DSN),
+        ("akgentic-catalog", PostgresCatalogConfig(connection_string=DSN)),
+        ("akgentic-infra", DSN),
+        ("akgentic-tool", DSN),
+    ]
+    assert [message.split(":")[0] for message in caplog.messages] == _PACKAGES
 
 
-@pytest.mark.parametrize(
-    "error", [ImportError("No module named 'nagra'"), RuntimeError("connection refused")]
-)
-def test_a_failing_init_db_returns_1(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
-    spy = _InitDbSpy(error)
-    monkeypatch.setattr(postgres_channel_registry, "init_db", spy)
-    monkeypatch.setenv(_ENV_VAR, DSN)
+@pytest.mark.parametrize("package", _PACKAGES)
+def test_a_failure_returns_1_names_the_package_and_stops(
+    steps: _Steps, caplog: pytest.LogCaptureFixture, package: str
+) -> None:
+    steps.errors[package] = RuntimeError("connection refused")
     assert script.main() == 1
-    assert spy.calls == [DSN]
+    assert [called for called, _ in steps.calls] == _PACKAGES[: _PACKAGES.index(package) + 1]
+    (error,) = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert error.getMessage().startswith(package)
 
 
-def test_the_import_error_names_the_extra(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_a_missing_driver_returns_1_and_names_the_extra(
+    steps: _Steps, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(
-        postgres_channel_registry, "init_db", _InitDbSpy(ImportError("No module named 'nagra'"))
-    )
-    monkeypatch.setenv(_ENV_VAR, DSN)
-    with caplog.at_level(logging.ERROR):
-        assert script.main() == 1
+    steps.errors["akgentic-catalog"] = ImportError("No module named 'nagra'")
+    assert script.main() == 1
+    assert "akgentic-catalog: No module named 'nagra'" in caplog.text
     assert 'pip install "akgentic-infra[postgres]"' in caplog.text
 
 
