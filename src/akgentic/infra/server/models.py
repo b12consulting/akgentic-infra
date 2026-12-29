@@ -359,11 +359,9 @@ class _LibraryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Never the library's own ``Scope`` in a body: it imports the class a ``__model__`` key names.
 class LibraryScope(_LibraryBody):
-    """Where a record applies. An empty field is no condition.
-
-    Never the library's own ``Scope`` in a body: it imports the class a ``__model__`` key names.
-    """
+    """Where a record applies. An empty field is no condition."""
 
     scope_id: str
     metadata: list[MetadataValue]

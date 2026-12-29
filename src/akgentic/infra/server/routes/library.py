@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import ValidationError
 
 from akgentic.infra.server.auth import RequestUser, get_request_user
 from akgentic.infra.server.models import (
@@ -39,8 +41,12 @@ Kind = Literal["skills", "memories"]
 _RECORDS = {"skills": SkillRecord, "memories": MemoryRecord}
 
 
-def _library(request: Request) -> Library:
-    return LIBRARY.require(request)
+def _library(request: Request) -> Iterator[Library]:
+    try:
+        yield LIBRARY.require(request)
+    except ValidationError as error:
+        # The catalog's handler would answer with the stored data, possibly another user's.
+        raise RuntimeError("The library holds a damaged record.") from error
 
 
 def _caller(user: Annotated[RequestUser, Depends(get_request_user)]) -> Caller:

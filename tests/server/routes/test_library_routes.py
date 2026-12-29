@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import sys
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from akgentic.tool.library import (
     Caller,
     Library,
     MemoryRecord,
+    SkillSummary,
     get_library_store,
 )
 from fastapi import FastAPI
@@ -240,12 +242,18 @@ def test_a_body_cannot_make_the_server_import_a_module(client: TestClient) -> No
     assert "this" not in sys.modules
 
 
-def test_a_store_that_fails_is_a_500_without_its_message(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail(**_: object) -> None:
-        raise RuntimeError("password=hunter2")
+def _no_connection(**_: object) -> None:
+    raise RuntimeError("password=hunter2")
 
+
+def _damaged_record(**_: object) -> None:
+    SkillSummary.model_validate({"owner": "bob"})
+
+
+@pytest.mark.parametrize("fail", [_no_connection, _damaged_record])
+def test_a_store_that_fails_is_a_500_without_its_message(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, fail: Callable[..., None]
+) -> None:
     monkeypatch.setattr(get_library_store(), "find_skills", fail)
     response = TestClient(app, raise_server_exceptions=False).get("/library/skills")
     assert (response.status_code, response.text) == (500, "Internal Server Error")
