@@ -1171,7 +1171,8 @@ The persistence fields carry enterprise's names (`persistence_backend`,
 
 By default the community tier keeps team state under `AKGENTIC_EVENT_STORE_PATH`,
 the catalog under `AKGENTIC_CATALOG_PATH` and the library of memories and skills
-under `AKGENTIC_LIBRARY_PATH`, as YAML files. With
+under `AKGENTIC_LIBRARY_PATH`, as YAML files. **If you moved the first two, for
+instance to a mounted volume, set the third beside them.** With
 `AKGENTIC_PERSISTENCE_BACKEND=mongo` or `postgres` all three move to that database,
 and the three path settings are ignored. The channel bindings follow the backend
 too, beside the teams they point at:
