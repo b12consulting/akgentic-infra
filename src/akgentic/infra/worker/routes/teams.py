@@ -17,8 +17,9 @@ import uuid
 from typing import Any, NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from akgentic.catalog.allowlist import class_path_violations
 from akgentic.core.messages.orchestrator import SentMessage
 from akgentic.infra.adapters.community.local_team_handle import LocalTeamHandle
 from akgentic.infra.errors import MetadataValidationError
@@ -30,7 +31,10 @@ from akgentic.infra.server.models import (
     TeamResponse,
     UpdateTeamMetadataRequest,
 )
-from akgentic.infra.server.routes._message_payload import decode_message, resolve_send_payload
+from akgentic.infra.server.routes._message_payload import (
+    decode_notification,
+    resolve_send_payload,
+)
 from akgentic.infra.server.services._metadata_payload import dump_metadata, validate_metadata
 from akgentic.infra.worker.deps import WorkerServices
 from akgentic.infra.worker.state_keys import SERVICES
@@ -55,6 +59,11 @@ class WorkerCreateTeamRequest(BaseModel):
     security property; the server-side check protects the server's callers and
     says nothing about who else can reach this route. The validation is the same
     shared helper the server calls, never a second copy.
+
+    For the same reason, every class path in ``team_card`` is checked against the
+    catalog's policy before the card is parsed, which imports those classes. The
+    worker never runs ``create_app``: it needs its own ``register_classes`` call, or
+    the server's ``AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES``.
     """
 
     team_card: TeamCard = Field(description="Pre-resolved TeamCard for team creation")
@@ -79,6 +88,15 @@ class WorkerCreateTeamRequest(BaseModel):
             "exception CreateTeamRequest.metadata carries."
         ),
     )
+
+    @field_validator("team_card", mode="before")
+    @classmethod
+    def _check_class_paths(cls, value: object) -> object:
+        """Refuse a card naming a class the policy does not allow; a built card passes."""
+        violations = class_path_violations(value, allow_model_tag=True)
+        if violations:
+            raise ValueError("; ".join(violations))
+        return value
 
 
 def get_services(request: Request) -> WorkerServices:
@@ -174,7 +192,8 @@ def send_message(
     if handle is None:
         raise HTTPException(status_code=404, detail="Team not found in worker cache")
     try:
-        handle.send(resolve_send_payload(body))
+        content = resolve_send_payload(body, team_id, services.worker_handle.get_team)
+        handle.send(content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -192,7 +211,8 @@ def send_message_to_agent(
     if handle is None:
         raise HTTPException(status_code=404, detail="Team not found in worker cache")
     try:
-        handle.send_to(agent_name, resolve_send_payload(body))
+        content = resolve_send_payload(body, team_id, services.worker_handle.get_team)
+        handle.send_to(agent_name, content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -214,7 +234,8 @@ def send_message_from_to(
     if handle is None:
         raise HTTPException(status_code=404, detail="Team not found in worker cache")
     try:
-        handle.send_from_to(sender_name, recipient_name, resolve_send_payload(body))
+        content = resolve_send_payload(body, team_id, services.worker_handle.get_team)
+        handle.send_from_to(sender_name, recipient_name, content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -233,13 +254,13 @@ def emit_notification(
     on a bad envelope) and handed to ``handle.emitMessage`` — durable store + live
     stream, no agent processing. The wire envelope is the DICT form the merged
     ``/message*`` routes use (``EmitMessageRequest.message`` is a serialized
-    ``model_dump(mode="json")`` dict; ``decode_message`` takes that dict).
+    ``model_dump(mode="json")`` dict; ``decode_notification`` takes that dict).
     """
     logger.info("POST /teams/%s/notification", team_id)
-    message = decode_message(body.message)
     handle = services.runtime_cache.get(team_id)
     if handle is None:
         raise HTTPException(status_code=404, detail="Team not found in worker cache")
+    message = decode_notification(body.message, team_id)
     try:
         handle.emitMessage(message)
     except ValueError as exc:

@@ -95,11 +95,11 @@ def _manager_card_payload(tools: Sequence[ToolCard]) -> dict[str, Any]:
     """The Manager member's card, carrying *tools* when any are given.
 
     A member carrying tools must be a ``BaseAgent``, whose config annotation is
-    ``AgentConfig``, so that ``tools`` hydrates; and each tool entry needs its
-    ``__model__`` tag. Both come from dumping a real ``AgentCard`` rather than
-    typing the YAML by hand. With no tools, the plain ``Akgent`` member this file
-    always seeded is returned unchanged, so every existing namespace is
-    byte-identical.
+    ``AgentConfig``, so that ``tools`` hydrates. Each tool is a ``__ref__`` to the
+    entry :func:`_write_tool_entries` writes: a catalog payload may not carry the
+    ``__model__`` tag that would name its class inline. With no tools, the plain
+    ``Akgent`` member this file always seeded is returned unchanged, so every
+    existing namespace is byte-identical.
     """
     if not tools:
         return {
@@ -113,9 +113,26 @@ def _manager_card_payload(tools: Sequence[ToolCard]) -> dict[str, Any]:
         description="Test manager agent",
         skills=["coordination"],
         agent_class="akgentic.agent.agent.BaseAgent",
-        config=AgentConfig(name="@Manager", role="Manager", tools=list(tools)),
+        config=AgentConfig(name="@Manager", role="Manager"),
     )
-    return card.model_dump(mode="json")
+    payload: dict[str, Any] = _strip_tags(card.model_dump(mode="json"))
+    payload["config"]["tools"] = [{"__ref__": f"tool-{i}"} for i in range(len(tools))]
+    return payload
+
+
+def _write_tool_entries(namespace_root: Path, tools: Sequence[ToolCard]) -> None:
+    """Write each tool as its own ``kind="tool"`` entry, ``tool-0`` onwards."""
+    for index, tool in enumerate(tools):
+        path = namespace_root / "tool" / f"tool-{index}.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        entry = {
+            "id": f"tool-{index}",
+            "kind": "tool",
+            "namespace": namespace_root.name,
+            "model_type": f"{type(tool).__module__}.{type(tool).__qualname__}",
+            "payload": _strip_tags(tool.model_dump(mode="json")),
+        }
+        path.write_text(yaml.dump(entry, default_flow_style=False))
 
 
 def seed_metadata_namespace(
@@ -160,6 +177,7 @@ def seed_metadata_namespace(
     if with_type:
         team_payload["metadata_type"] = {"__type__": ACME_METADATA_TYPE}
 
+    _write_tool_entries(catalog_root / namespace, tools)
     path = catalog_root / namespace / "team" / "team.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(

@@ -6,12 +6,13 @@ directions and splitting them is how they drift apart:
 
 - **Inbound** (:func:`validate_metadata`) — a request body carries no type name.
   The server resolves the type from the team's own ``TeamCard.metadata_type``
-  and validates against that. A ``__model__`` key at any depth is refused.
+  and validates against that. A ``__model__`` or ``__type__`` key at any depth is
+  refused.
 - **Outbound** (:func:`dump_metadata`) — the persisted model is serialized and
   its ``__model__`` tags are stripped recursively before the value reaches a
   client.
 
-Why the tag is refused inbound: ``deserialize_object`` resolves it by importing
+Why the tags are refused inbound: ``deserialize_object`` resolves each by importing
 the embedded dotted path with no allowlist, so honouring it from a request body
 would be an arbitrary-import gadget, and catalog ADR-016 §D5 keeps dynamic type
 resolution off the HTTP surface entirely. It cannot be left to Pydantic either —
@@ -39,23 +40,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from akgentic.core.utils.serializer import SerializableBaseModel
+from akgentic.infra.class_tags import MODEL_TAG, TYPE_TAG, contains_class_tag
 from akgentic.infra.errors import MetadataValidationError
-
-MODEL_TAG = "__model__"
-"""The serializer's polymorphic type tag — never accepted from, nor emitted to, a client."""
-
-
-def _contains_model_tag(value: object) -> bool:
-    """Report whether ``__model__`` appears anywhere in *value*.
-
-    Walks dicts and list elements to any depth: a metadata model may nest
-    sub-models, so a top-level-only check would miss a tag one level down.
-    """
-    if isinstance(value, dict):
-        return MODEL_TAG in value or any(_contains_model_tag(item) for item in value.values())
-    if isinstance(value, list):
-        return any(_contains_model_tag(item) for item in value)
-    return False
 
 
 def _describe_validation_failure(exc: ValidationError) -> str:
@@ -79,9 +65,8 @@ def validate_metadata(
     """Validate a raw metadata body against a server-chosen type.
 
     The four steps run in this order, and the order is load-bearing: the
-    ``__model__`` scan is unconditional and comes first, so an attempt to name a
-    type is always answered with the ``__model__`` reason rather than a
-    misleading "this team takes no metadata".
+    tag scan is unconditional and comes first, so an attempt to name a type is
+    always answered with that reason rather than a misleading "this team takes no metadata".
 
     Args:
         metadata_type: The type declared by the team's ``TeamCard``, resolved by
@@ -96,16 +81,16 @@ def validate_metadata(
         only for a team that declares no type and is sent nothing.
 
     Raises:
-        MetadataValidationError: If the body carries a ``__model__`` key at any
-            depth, if metadata is supplied for a team declaring no contract, or
+        MetadataValidationError: If the body carries a ``__model__`` or ``__type__``
+            key at any depth, if metadata is supplied for a team declaring no contract, or
             if the body (or ``{}``, when absent) fails the declared schema.
             Nothing is written in any case — the caller runs this before
             creating anything.
     """
-    if _contains_model_tag(raw):
+    if contains_class_tag(raw):
         msg = (
-            f"metadata must not contain a '{MODEL_TAG}' key at any depth: the metadata "
-            "type is chosen by the team's catalog entry, never by the request body"
+            f"metadata must not contain a '{MODEL_TAG}' or '{TYPE_TAG}' key at any depth: the "
+            "metadata type is chosen by the team's catalog entry, never by the request body"
         )
         raise MetadataValidationError(msg)
     if metadata_type is None:

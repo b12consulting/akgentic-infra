@@ -34,7 +34,10 @@ from akgentic.infra.server.models import (
     UpdateTeamDescriptionRequest,
     UpdateTeamMetadataRequest,
 )
-from akgentic.infra.server.routes._message_payload import decode_message, resolve_send_payload
+from akgentic.infra.server.routes._message_payload import (
+    decode_notification,
+    resolve_send_payload,
+)
 from akgentic.infra.server.routes._team_access import (
     get_team_access_policy,
     get_team_service,
@@ -450,7 +453,8 @@ def send_message(
     """
     logger.info("POST /teams/%s/message", team_id)
     try:
-        service.send_message(team_id, resolve_send_payload(body))
+        content = resolve_send_payload(body, team_id, service.get_team)
+        service.send_message(team_id, content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -469,7 +473,8 @@ def send_message_to_agent(
     """Send a message (plain ``content`` or typed ``message`` envelope) to a specific agent."""
     logger.info("POST /teams/%s/message/%s", team_id, agent_name)
     try:
-        service.send_message_to(team_id, agent_name, resolve_send_payload(body))
+        content = resolve_send_payload(body, team_id, service.get_team)
+        service.send_message_to(team_id, agent_name, content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -489,9 +494,8 @@ def send_message_from_to(
     """Send a message (plain ``content`` or typed ``message``) from one agent to another."""
     logger.info("POST /teams/%s/message/from/%s/to/%s", team_id, sender_name, recipient_name)
     try:
-        service.send_message_from_to(
-            team_id, sender_name, recipient_name, resolve_send_payload(body)
-        )
+        content = resolve_send_payload(body, team_id, service.get_team)
+        service.send_message_from_to(team_id, sender_name, recipient_name, content)
     except ValueError as exc:
         _raise_action_error(exc)
 
@@ -510,11 +514,12 @@ def emit_notification(
 
     Deserializes the ``__model__``-tagged payload back into the concrete
     ``Message`` and publishes it to the team's subscribers with no agent
-    processing (ADR-22). A decode failure or a non-``Message`` payload is a
-    client error (400); team-state errors map through ``_raise_action_error``.
+    processing (ADR-22). A decode failure, or a payload that is not a notification
+    (``decode_notification``), is a client error (400); team-state errors map
+    through ``_raise_action_error``.
     """
     logger.info("POST /teams/%s/notification", team_id)
-    message = decode_message(body.message)
+    message = decode_notification(body.message, team_id)
     try:
         service.emit_message(team_id, message)
     except ValueError as exc:

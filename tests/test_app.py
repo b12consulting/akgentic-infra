@@ -9,7 +9,7 @@ from types import ModuleType
 
 import pytest
 from akgentic.catalog import ENV_VAR as CATALOG_PREFIXES_ENV_VAR
-from akgentic.catalog import allowed_prefixes
+from akgentic.catalog import FRAMEWORK_PREFIXES, allowed_prefixes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -44,8 +44,7 @@ def test_cors_headers_present(client: TestClient) -> None:
             "Access-Control-Request-Method": "POST",
         },
     )
-    # When allow_origins=["*"], Starlette reflects the request Origin
-    assert "access-control-allow-origin" in resp.headers
+    assert resp.headers["access-control-allow-origin"] == "http://localhost:4200"
 
 
 def test_custom_cors_origins(
@@ -177,17 +176,17 @@ def test_explicit_settings_beat_ambient_environment(
         catalog_model_type_prefixes=["contoso."],
     )
     create_app(community_services, settings)
-    assert allowed_prefixes() == ("akgentic.", "contoso.")
+    assert allowed_prefixes() == (*FRAMEWORK_PREFIXES, "contoso.")
 
 
 def test_empty_prefix_list_leaves_base_prefix_only(
     seeded_settings: CommunitySettings,
     community_services: CommunityServices,
 ) -> None:
-    """An empty list is neither a narrowing nor a crash — akgentic. survives."""
+    """An empty list is neither a narrowing nor a crash — the framework packages survive."""
     assert seeded_settings.catalog_model_type_prefixes == []
     create_app(community_services, seeded_settings)
-    assert allowed_prefixes() == ("akgentic.",)
+    assert allowed_prefixes() == FRAMEWORK_PREFIXES
 
 
 def test_boot_log_names_the_effective_prefix_tuple(
@@ -217,7 +216,7 @@ def test_boot_log_names_the_effective_prefix_tuple(
         app_logger.removeHandler(caplog.handler)
 
     effective = allowed_prefixes()
-    assert effective == ("akgentic.", "acme.")
+    assert effective == (*FRAMEWORK_PREFIXES, "acme.")
     messages = [record.getMessage() for record in caplog.records if record.name == app_logger.name]
     assert any(str(effective) in message for message in messages), messages
 
@@ -252,7 +251,7 @@ def test_policy_is_applied_before_routes_are_mounted(
     monkeypatch.setattr(app_module, "build_app", _spy)
     create_app(community_services, settings)
 
-    assert seen == [("akgentic.", "acme.")]
+    assert seen == [(*FRAMEWORK_PREFIXES, "acme.")]
 
 
 def test_create_app_imports_nothing_for_a_configured_prefix(
@@ -306,7 +305,7 @@ def test_create_app_imports_nothing_for_a_configured_prefix(
     create_app(community_services, settings)
 
     # The policy DID apply — this is a no-import assertion, not a no-effect one.
-    assert allowed_prefixes() == ("akgentic.", "acme.models.")
+    assert allowed_prefixes() == (*FRAMEWORK_PREFIXES, "acme.models.")
     assert not [name for name in imported if name == "acme" or name.startswith("acme.")], imported
     # Self-check: a spy that silently stopped recording would make the assertion
     # above vacuously true, which is the failure mode a negative test invites.

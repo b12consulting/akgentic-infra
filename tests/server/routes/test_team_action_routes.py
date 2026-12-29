@@ -9,7 +9,7 @@ import pytest
 from akgentic.core.actor_address import ActorAddress
 from akgentic.core.agent_state import BaseState
 from akgentic.core.messages.message import Message, UserMessage
-from akgentic.core.messages.orchestrator import StateChangedMessage
+from akgentic.core.messages.orchestrator import NotificationMessage, StateChangedMessage
 from akgentic.team.subscriber import PersistenceSubscriber
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -155,10 +155,10 @@ def test_send_message_from_to_unknown_recipient(client: TestClient) -> None:
 
 
 def test_emit_notification_success(client: TestClient) -> None:
-    """POST /teams/{id}/notification with a serialized Message dict returns 204."""
+    """POST /teams/{id}/notification with a serialized notification returns 204."""
     create_resp = client.post("/teams/", json={"catalog_namespace": "test-team"})
     team_id = create_resp.json()["team_id"]
-    payload = UserMessage(content="banner").model_dump(mode="json")
+    payload = NotificationMessage(content="banner").model_dump(mode="json")
     resp = client.post(f"/teams/{team_id}/notification", json={"message": payload})
     assert resp.status_code == 204
 
@@ -182,7 +182,7 @@ def test_emit_notification_non_message_payload_returns_400(client: TestClient) -
 
 def test_emit_notification_not_found_team(client: TestClient) -> None:
     """POST /teams/{id}/notification on a non-existent team returns 404."""
-    payload = UserMessage(content="banner").model_dump(mode="json")
+    payload = NotificationMessage(content="banner").model_dump(mode="json")
     resp = client.post(f"/teams/{uuid.uuid4()}/notification", json={"message": payload})
     assert resp.status_code == 404
 
@@ -192,7 +192,7 @@ def test_emit_notification_stopped_team_revives_it(client: TestClient) -> None:
     create_resp = client.post("/teams/", json={"catalog_namespace": "test-team"})
     team_id = create_resp.json()["team_id"]
     client.post(f"/teams/{team_id}/stop")
-    payload = UserMessage(content="banner").model_dump(mode="json")
+    payload = NotificationMessage(content="banner").model_dump(mode="json")
     resp = client.post(f"/teams/{team_id}/notification", json={"message": payload})
     assert resp.status_code == 204
     assert _status_of(client, team_id) == "running"

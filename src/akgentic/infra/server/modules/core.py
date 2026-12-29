@@ -3,8 +3,8 @@
 Re-expresses the legacy factory as a **self-contained** ``AppModule``:
 readiness, ``/teams``, ``/workspace``, ``/ws``, ``/webhook`` and the
 ``/admin`` catalog surface (router-level auth pair plus the per-route
-owner-or-admin gates, built exactly as before); CORS at TRANSPORT only when
-origins are configured; the admin-catalog mutation log at APPLICATION; the
+owner-or-admin gates, built exactly as before); the host check and CORS at
+TRANSPORT, each only when configured; the admin-catalog mutation log at APPLICATION; the
 ``/readiness`` allowlist. Self-contained means the full contract, with no
 wrapper residue:
 
@@ -32,6 +32,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.dependencies.utils import get_parameterless_sub_dependant
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.params import Depends as DependsParam
 from fastapi.routing import APIRoute
 
@@ -122,13 +123,24 @@ class CoreModule(BaseAppModule):
         ]
 
     def contribute_middleware(self, context: BuildContext) -> list[MiddlewareSpec]:
-        """CORS at TRANSPORT (only when origins are configured), mutation log at APPLICATION.
+        """Host check and CORS at TRANSPORT, each only when configured; mutation log at APPLICATION.
+
+        The host check comes first, so nothing else runs for a refused host. It
+        covers WebSocket handshakes too, which CORS does not.
 
         When ``cors_origins`` is empty the CORS spec is not contributed at
         all, letting an external gateway (e.g. Azure App Service) manage CORS
         — the module decides presence, a build-time settings branch.
         """
         specs: list[MiddlewareSpec] = []
+        if self._settings.allowed_hosts:
+            specs.append(
+                MiddlewareSpec(
+                    middleware_class=TrustedHostMiddleware,
+                    layer=TRANSPORT,
+                    options={"allowed_hosts": self._settings.allowed_hosts},
+                )
+            )
         if self._settings.cors_origins:
             specs.append(
                 MiddlewareSpec(

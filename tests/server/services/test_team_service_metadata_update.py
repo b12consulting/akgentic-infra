@@ -17,13 +17,15 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+
 from akgentic.infra.errors import MetadataValidationError
 from akgentic.infra.server.deps import CommunityServices
 from akgentic.infra.server.services.team_service import TeamService
 from akgentic.infra.server.settings import CommunitySettings
 from akgentic.infra.wiring import wire_community
-
 from tests.fixtures.team_metadata import AcmeCaseMetadata, seed_metadata_namespace
+
+pytestmark = pytest.mark.usefixtures("acme_metadata_prefix")
 
 TYPED_NS = "acme-cases"
 UNTYPED_NS = "acme-plain"

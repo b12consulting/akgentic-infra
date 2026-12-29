@@ -87,9 +87,14 @@ class ServerSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="AKGENTIC_")
 
+    # Local by default: the community tier has no login unless one is configured.
+    # A tier that starts uvicorn with its own ``--host`` does not read this field.
     host: str = Field(
-        default="0.0.0.0",
-        description="Bind address for the HTTP server",
+        default="127.0.0.1",
+        description=(
+            "Bind address for the HTTP server. The default answers this machine only; "
+            "set 0.0.0.0 in a container or to serve the network"
+        ),
     )
     port: int = Field(
         default=8000,
@@ -114,13 +119,22 @@ class ServerSettings(BaseSettings):
             return "INFO"
         return upper
 
-    # Community-tier permissive default. Department/enterprise tiers must
-    # override with explicit origins in their environment configuration.
-    # Set to [] to disable the CORS middleware entirely — useful when an
-    # external gateway (e.g. Azure App Service) manages CORS.
+    # The default is the development frontend (``ng serve``). A frontend served
+    # from anywhere else needs its own origin here. Set to [] to disable the CORS
+    # middleware entirely — useful when an external gateway (e.g. Azure App
+    # Service) manages CORS.
     cors_origins: list[str] = Field(
-        default=["*"],
+        default=["http://localhost:4200"],
         description="Allowed CORS origins for the HTTP server (empty list disables middleware)",
+    )
+    # Off here, on in ``CommunitySettings``. The other tiers share this class and are
+    # reached under names it cannot know, so any default would reject their traffic.
+    allowed_hosts: list[str] = Field(
+        default=[],
+        description=(
+            "Host names the server answers to, without a port (empty list disables the "
+            "check). It stops a web page that points its own domain at this server"
+        ),
     )
     shutdown_drain_timeout: int = Field(
         default=30,
@@ -165,14 +179,12 @@ class ServerSettings(BaseSettings):
     catalog_model_type_prefixes: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Extra module prefixes an Entry.model_type may name, on top of the "
-            "always-allowed 'akgentic.'. Comma-separated (acme.,contoso.models.) "
-            'or a JSON list (["acme."]). The policy is process-wide and read at '
-            "startup, so every process that constructs or resolves catalog "
-            "entries — the server and the ak-catalog CLI — must carry the same "
-            "value, or an entry writable in one is unresolvable in the other. "
-            "Workers are unaffected: they receive a resolved TeamCard rather "
-            "than an Entry and never consult this policy."
+            "Module prefixes, or full class paths, that a catalog entry, a message "
+            "or a team card may name, on top of the framework packages. "
+            "Comma-separated (acme.,contoso.models.) or a JSON list "
+            '(["acme."]). The policy is process-wide and read at startup. Every '
+            "process needs the same value: the server, each worker and the "
+            "ak-catalog CLI. Otherwise one refuses what another accepts."
         ),
     )
 
@@ -262,6 +274,13 @@ class CommunitySettings(ServerSettings):
 
     model_config = SettingsConfigDict(env_prefix="AKGENTIC_", hide_input_in_errors=True)
 
+    allowed_hosts: list[str] = Field(
+        default=["localhost", "127.0.0.1"],
+        description=(
+            "Host names the server answers to, without a port (empty list disables the "
+            "check). Add the server's own name to reach it from another machine"
+        ),
+    )
     workspaces_root: Path = Field(
         default=Path("workspaces"),
         description="Root directory for team workspace storage",

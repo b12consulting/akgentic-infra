@@ -143,15 +143,8 @@ def _seed_v2_integration_namespace(catalog_root: Path, namespace: str) -> None:
     ``Catalog.load_team(namespace)`` to a ``TeamCard`` equivalent to the
     v1 fixture above.
     """
-    # v2 does not upgrade ``AgentCard.config`` to the agent-class's
-    # ConfigType subclass the way v1's ``AgentEntry.resolve_config``
-    # validator does. To get an ``AgentConfig`` instance (with
-    # ``prompt`` / ``model_cfg`` fields) on a member card, this fixture
-    # uses the ``__model__`` serialization marker
-    # (``akgentic.core.utils.deserializer.deserialize_object``) which
-    # imports the declared class and constructs it before pydantic
-    # finalises the ``AgentCard`` instance. Subclass assignment is
-    # then accepted because ``AgentConfig`` is a ``BaseConfig``.
+    # ``AgentCard`` builds ``config`` as the class its ``agent_class`` declares, so the
+    # member below gets an ``AgentConfig`` (with ``prompt`` / ``model_cfg``) by itself.
     team_payload = {
         "name": "Integration Test Team",
         "description": "v2 integration test team",
@@ -174,7 +167,6 @@ def _seed_v2_integration_namespace(catalog_root: Path, namespace: str) -> None:
                     "skills": ["coordination"],
                     "agent_class": "akgentic.agent.BaseAgent",
                     "config": {
-                        "__model__": "akgentic.agent.config.AgentConfig",
                         "name": "@Manager",
                         "role": "Manager",
                         "prompt": {
