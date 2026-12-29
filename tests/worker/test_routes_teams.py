@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from akgentic.core.messages.message import UserMessage
+from akgentic.core.messages.orchestrator import NotificationMessage
 from akgentic.core.utils.serializer import SerializableBaseModel
 from akgentic.team import derive_metadata_indexes, derive_team_projection, make_index_entry
 from akgentic.team.models import Process, TeamCard, TeamStatus
@@ -47,6 +48,8 @@ from tests.fixtures.team_metadata import (
     AcmeCaseMetadata,
     make_metadata_body,
 )
+
+pytestmark = pytest.mark.usefixtures("acme_metadata_prefix")
 
 _TEAM_CARD_PAYLOAD = {
     "name": "Test Team",
@@ -501,7 +504,7 @@ def test_emit_notification_delivers_decoded_message_and_returns_204() -> None:
     """The worker /notification route decodes the envelope and calls emitMessage.
 
     A ``{message: <model_dump(mode="json")>}`` body is decoded via the shared
-    ``decode_message`` into the concrete typed ``Message`` and published through
+    ``decode_notification`` into the concrete typed ``Message`` and published through
     ``handle.emitMessage`` (durable store + live stream, no agent processing).
     """
     team_id = uuid.uuid4()
@@ -513,7 +516,7 @@ def test_emit_notification_delivers_decoded_message_and_returns_204() -> None:
 
     create_team(_make_create_body(team_id, team_card), services)  # type: ignore[arg-type]
 
-    original = UserMessage(content="notify-hello")
+    original = NotificationMessage(content="notify-hello")
     result = emit_notification(
         team_id,
         EmitMessageRequest(message=original.model_dump(mode="json")),
@@ -524,7 +527,7 @@ def test_emit_notification_delivers_decoded_message_and_returns_204() -> None:
     assert runtime.sent == []
     assert len(runtime.emitted) == 1
     delivered = runtime.emitted[0]
-    assert type(delivered) is UserMessage
+    assert type(delivered) is NotificationMessage
     assert delivered == original
 
 
@@ -536,7 +539,8 @@ def test_emit_notification_without_create_returns_404() -> None:
     cache = LocalRuntimeCache()
     services = SimpleNamespace(runtime_cache=cache)
 
-    body = EmitMessageRequest(message=UserMessage(content="nobody home").model_dump(mode="json"))
+    message = NotificationMessage(content="nobody home")
+    body = EmitMessageRequest(message=message.model_dump(mode="json"))
     with pytest.raises(HTTPException) as exc_info:
         emit_notification(team_id, body, services)  # type: ignore[arg-type]
 

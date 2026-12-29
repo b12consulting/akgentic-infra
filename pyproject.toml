@@ -1,6 +1,6 @@
 [project]
 name = "akgentic-infra"
-version = "1.19.0"
+version = "1.20.0"
 description = "Infrastructure backend: protocol abstractions and community-tier implementations for akgentic"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,9 +20,9 @@ authors = [
 keywords = ["agents", "ai", "akgentic", "infrastructure"]
 
 dependencies = [
-    "akgentic-core>=1.6.0",
-    "akgentic-team>=1.14.0",
-    "akgentic-catalog>=2.3.0",
+    "akgentic-core>=1.6.1",
+    "akgentic-team>=1.14.2",
+    "akgentic-catalog>=2.4.0",
     "akgentic-agent>=1.10.0",
     "akgentic-llm>=2.6.1",
     "akgentic-tool>=1.14.0",
@@ -33,7 +33,9 @@ dependencies = [
     # `-e .[dev]` from a wheelhouse), so this bound is the only thing keeping
     # resolution on the verified-good fastapi 0.136.x. Starlette up to 1.7 passes.
     # Revisit once the gate is reworked for the lazy-inclusion model.
-    "fastapi>=0.100.0,<0.137",
+    # >=0.132 refuses a JSON body sent without a Content-Type, which a browser lets
+    # any web page post without a CORS check (tests/test_local_by_default.py).
+    "fastapi>=0.132.0,<0.137",
     "starlette>=0.46.0,<2",
     # >=2.3.0 for the NoDecode annotation, which ServerSettings.catalog_model_type_prefixes
     # needs to suppress the env source's pre-validator JSON decode (see settings.py).
@@ -59,13 +61,13 @@ ak-infra = "akgentic.infra.cli.main:app"
 # channel registry calls it directly, not only through team and catalog:
 # pymongo for MongoChannelRegistry, nagra and psycopg for PostgresChannelRegistry.
 mongo = [
-    "akgentic-team[mongo]>=1.13.0",
-    "akgentic-catalog[mongo]>=2.3.0",
+    "akgentic-team[mongo]>=1.14.2",
+    "akgentic-catalog[mongo]>=2.4.0",
     "pymongo>=4.0.0",
 ]
 postgres = [
-    "akgentic-team[postgres]>=1.13.0",
-    "akgentic-catalog[postgres]>=2.3.0",
+    "akgentic-team[postgres]>=1.14.2",
+    "akgentic-catalog[postgres]>=2.4.0",
     "nagra>=0.11",
     "psycopg[binary,pool]>=3.1",
 ]

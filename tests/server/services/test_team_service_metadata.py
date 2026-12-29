@@ -20,6 +20,8 @@ from akgentic.infra.server.settings import CommunitySettings
 from akgentic.infra.wiring import wire_community
 from tests.fixtures.team_metadata import AcmeCaseMetadata, seed_metadata_namespace
 
+pytestmark = pytest.mark.usefixtures("acme_metadata_prefix")
+
 TYPED_NS = "acme-cases"
 UNTYPED_NS = "acme-plain"
 

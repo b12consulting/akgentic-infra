@@ -35,6 +35,8 @@ from tests.fixtures.team_metadata import (
     seed_metadata_namespace,
 )
 
+pytestmark = pytest.mark.usefixtures("acme_metadata_prefix")
+
 TYPED_NS = "acme-cases"
 """Namespace whose TeamCard declares a metadata_type."""
 

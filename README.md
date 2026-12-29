@@ -1104,15 +1104,34 @@ All settings are loaded from environment variables prefixed with `AKGENTIC_`.
 
 | Variable                       | Default       | Description                      |
 |--------------------------------|---------------|----------------------------------|
-| `AKGENTIC_HOST`                | `0.0.0.0`    | Bind address                     |
+| `AKGENTIC_HOST`                | `127.0.0.1`  | Bind address. The default answers this machine only — see [Reaching the server from elsewhere](#reaching-the-server-from-elsewhere) |
 | `AKGENTIC_PORT`                | `8000`        | Port number                      |
 | `AKGENTIC_LOG_LEVEL`           | `INFO`        | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Invalid values fall back to `INFO`. |
-| `AKGENTIC_CORS_ORIGINS`        | `["*"]`       | Allowed CORS origins (JSON list) |
-| `AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES` | `[]` | Extra module prefixes a catalog `Entry.model_type` may name, on top of the always-present `akgentic.`. Comma-separated or JSON list. Startup-only — see [Catalog model_type prefixes](#catalog-model_type-prefixes) below. |
+| `AKGENTIC_CORS_ORIGINS`        | `["http://localhost:4200"]` | Allowed CORS origins (JSON list). `[]` disables the middleware |
+| `AKGENTIC_ALLOWED_HOSTS`       | `[]`; community: `["localhost", "127.0.0.1"]` | Host names the server answers to, without a port (JSON list). Any other `Host` header gets a 400, WebSockets included. `[]` disables the check |
+| `AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES` | `[]` | Module prefixes, or full class paths, that a catalog entry, a message or a team card may name, on top of the framework packages. Comma-separated or JSON list. Startup-only, same value on every worker — see [Classes from outside the framework](#classes-from-outside-the-framework) below. |
 | `AKGENTIC_DESCRIPTION_PROVIDER` | `openai` (`DEFAULT_LLM_PROVIDER`) | Provider of the team-description generator (an `akgentic.llm.ModelConfig` provider id). Empty turns the generator off. |
 | `AKGENTIC_DESCRIPTION_MODEL`   | `gpt-6-luna` (`DEFAULT_LLM_MODEL`) | Model of the team-description generator. Empty turns the generator off. |
 | `AKGENTIC_TEAM_DELETE_MODE`    | `hard`        | What deleting a team does to its **record** (`Process`, events, agent states): `hard` purges it, `soft` retires it with status `DELETED`. The workspace trees are the other half — `AKGENTIC_WORKSPACE_DELETE_MODE`. Workers read the same variable. A retired team answers 404 like a purged one. |
 | `AKGENTIC_WORKSPACE_DELETE_MODE` | `hard`      | What deleting a team does to its **workspace trees**: `hard` removes the team's own tree, `soft` keeps every tree on disk. Independent of `AKGENTIC_TEAM_DELETE_MODE` by design: soft record + hard workspace keeps a recoverable record whose files are gone; hard record + soft workspace leaves trees on disk with no record pointing at them, and nothing reclaims them later. |
+
+#### Reaching the server from elsewhere
+
+The community server has no login by default, and its agents can run tools, so it
+answers this machine only. To serve another machine, or to run in a container with
+a published port, set all four:
+
+```bash
+AKGENTIC_HOST=0.0.0.0
+AKGENTIC_ALLOWED_HOSTS='["agents.acme.example"]'            # the name clients use
+AKGENTIC_CORS_ORIGINS='["https://app.acme.example"]'        # the frontend's origin
+AKGENTIC_AUTH_STRATEGY=<a real strategy>                    # needs the auth extra
+```
+
+The server logs a warning at startup when it listens beyond this machine without a
+login. It reads `AKGENTIC_HOST`, so it cannot see a `uvicorn --host` option.
+
+The host check does not support IPv6 addresses such as `[::1]`: use `localhost`.
 
 ### Community Settings (extends server)
 
@@ -1246,38 +1265,57 @@ generator. Override it through `AKGENTIC_DESCRIPTION_PROVIDER` / `_MODEL`.
   `AKGENTIC_DESCRIPTION_PROVIDER` or `AKGENTIC_DESCRIPTION_MODEL` to an empty string to
   turn it off.
 
-### Catalog `model_type` prefixes
+### Classes from outside the framework
 
-A catalog entry's `model_type` is a dotted class path, restricted by default to the
-`akgentic.` namespace. A deployment that defines its own Pydantic config models
-widens that allowlist with `AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES`. Both formats are
-accepted:
+A catalog entry, a typed message and a team card sent to a worker all name Python
+classes by path, and loading one imports its module. A path is accepted only from
+the framework packages (`akgentic.core`, `.llm`, `.tool`, `.agent`, `.team`,
+`.catalog`), from the classes you register, or from what
+`AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES` lists. Anything else is refused before the
+import: 400 on the message routes, 422 on the worker's `POST /teams`.
+
+A typed message sent to an agent (`/message*`) must also be of a class the team lists
+in `message_types`.
+
+`/notification` publishes into the team's record without an agent reading it, so it
+takes only notifications: a `NotificationMessage`, an `EventMessage` carrying a
+`ClosedNotification` (the frontend's dismissal), and a message or event class you
+register. The team's `message_types` do not count there.
+
+Register your own agent, config, tool, message, metadata and compaction classes before
+you create the app, in the server **and** in every worker:
+
+```python
+from akgentic.catalog import register_classes
+
+register_classes(AcmeAgent, AcmeAgentConfig, AcmeSearchTool, AcmeMessage)
+app = create_server_app()
+```
+
+Where none of your code runs, as in the `ak-catalog` CLI, use the variable. An item is a
+module prefix, or the full path of one class:
 
 ```bash
 # comma-separated
-AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES=acme.core.models.,contoso.models.
+AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES=acme.core.agents.,acme.core.models.CaseIngestionConfig
 
 # JSON list — equivalent
-AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES=["acme.core.models.","contoso.models."]
+AKGENTIC_CATALOG_MODEL_TYPE_PREFIXES=["acme.core.agents.","acme.core.models.CaseIngestionConfig"]
 ```
 
-`akgentic.` is always present and can never be removed; the setting only ever
-widens. A missing trailing dot is added for you (`acme` becomes `acme.`), and a
-malformed value fails at settings construction. Prefer the narrowest prefix that
-covers your models (`acme.core.models.`, not `acme.`) — any catalog entry can cause
-any module under an allowed prefix to be imported, so the setting is a blast radius
-as well as a gate.
+The framework packages are always present; the setting only ever widens. A missing
+trailing dot is added for you. A malformed value stops the server at startup; a worker
+reads the variable on first use, so there it fails the first request that needs it.
+Prefer the narrowest prefix that covers your classes (`acme.core.agents.`, not
+`acme.`): a client can cause any module under an allowed prefix to be imported. The
+`akgentic-catalog` README says which classes each kind of entry accepts.
 
 Two properties matter operationally:
 
-- **Give every process that resolves catalog entries the same value** — today the
-  server and the `ak-catalog` CLI. The value is read at **startup only**. If the two
-  disagree, one accepts entries the other refuses to resolve. Workers are not
-  affected: they receive an already-resolved team card rather than a catalog entry,
-  so they never consult this policy — setting the variable in a worker container is
-  harmless but does nothing. There is deliberately no `AKGENTIC_WORKER_`-prefixed
-  variant: one policy, one variable name, so any process that later begins resolving
-  entries picks it up with no extra wiring.
+- **Give every process the same value**: the server, each worker and the `ak-catalog`
+  CLI. It is read at **startup only**. If two disagree, one accepts what the other
+  refuses. There is deliberately no `AKGENTIC_WORKER_`-prefixed variant: one policy,
+  one variable name.
 - **The setting authorises; it does not import.** `GET /admin/catalog/model_types`
   lists only the classes the process has **already imported**. Your models normally
   appear because your own wiring imports them; if a module nothing imports should
@@ -1288,7 +1326,7 @@ Two properties matter operationally:
   the boot log line naming the effective policy:
 
   ```text
-  2026-01-15 09:00:00 INFO     [akgentic.infra.server.app] Catalog model_type allowlist: ('akgentic.', 'acme.core.models.')
+  2026-01-15 09:00:00 INFO     [akgentic.infra.server.app] Catalog model_type allowlist: ('akgentic.core.', …, 'akgentic.catalog.', 'acme.core.agents.')
   ```
 
 ## Installation

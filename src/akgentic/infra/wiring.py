@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 
 from akgentic.catalog import Catalog
@@ -90,6 +91,7 @@ def wire_community(
     # Auth defaults to NoAuth (settings.auth_strategy == "noauth") via the loader,
     # which short-circuits without any entry-point lookup or auth-library import.
     auth = load_auth_strategy(settings.auth_strategy)
+    _warn_when_open(settings)
     channel_parser_registry = ChannelParserRegistry(channels_config=settings.channels)
 
     # Shared backends — persistence and the event bus, used by server and worker alike.
@@ -171,6 +173,31 @@ def wire_community(
     )
     services.team_service = team_service
     return services
+
+
+def _warn_when_open(settings: CommunitySettings) -> None:
+    """Log one warning when anyone on the network can use the server without a login.
+
+    It reads ``settings.host``: a server started with ``uvicorn --host`` binds
+    another address, which this cannot see.
+    """
+    if settings.auth_strategy == "noauth" and not _is_loopback(settings.host):
+        logger.warning(
+            "The server listens on %s with no login: anyone who can reach it can run agents "
+            "and use their tools. Set AKGENTIC_HOST=127.0.0.1 or configure "
+            "AKGENTIC_AUTH_STRATEGY.",
+            settings.host,
+        )
+
+
+def _is_loopback(host: str) -> bool:
+    """Whether ``host`` binds this machine only; an unknown name does not count."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _stop_teams_left_running(event_store: EventStore, worker_handle: LocalWorkerHandle) -> None:

@@ -211,6 +211,22 @@ def _isolate_catalog_model_type_prefixes(
     reset_allowed_prefixes()
 
 
+@pytest.fixture
+def acme_metadata_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Authorise this suite's metadata class, as a deployment authorises its own."""
+    monkeypatch.setenv(CATALOG_PREFIXES_ENV_VAR, "tests.fixtures.team_metadata")
+
+
+@pytest.fixture(autouse=True)
+def _allow_the_test_clients_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the test clients through the community host check.
+
+    ``TestClient`` sends ``Host: testserver`` and the httpx clients of this suite
+    ``Host: test``. Neither is a default of the setting, and neither should be.
+    """
+    monkeypatch.setenv("AKGENTIC_ALLOWED_HOSTS", '["localhost", "127.0.0.1", "testserver", "test"]')
+
+
 @pytest.fixture(autouse=True)
 def _isolate_team_description_generator(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the developer's environment from switching the description generator on.

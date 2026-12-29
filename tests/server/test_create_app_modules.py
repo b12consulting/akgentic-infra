@@ -15,9 +15,9 @@ from collections.abc import Generator
 from typing import TYPE_CHECKING
 
 import pytest
+from akgentic.catalog import FRAMEWORK_PREFIXES, allowed_prefixes
 from fastapi.testclient import TestClient
 
-from akgentic.catalog import allowed_prefixes
 from akgentic.infra.server.app import create_app
 from akgentic.infra.server.assembly import build_manifest
 from akgentic.infra.server.modules import CoreModule
@@ -73,7 +73,7 @@ class TestTierShapedCompositionThroughCreateApp:
         # Both invariant process globals were applied by create_app itself —
         # no tier code was called to produce either observation.
         assert logging.getLogger().level == logging.getLevelNamesMapping()[settings.log_level]
-        assert allowed_prefixes() == ("akgentic.", "acme.")
+        assert allowed_prefixes() == (*FRAMEWORK_PREFIXES, "acme.")
 
 
 class TestConfigureProcessHook:
@@ -102,4 +102,4 @@ class TestConfigureProcessHook:
         hook_settings, root_level_at_hook, prefixes_at_hook = observed[0]
         assert hook_settings is settings
         assert root_level_at_hook == logging.DEBUG
-        assert prefixes_at_hook == ("akgentic.", "acme.")
+        assert prefixes_at_hook == (*FRAMEWORK_PREFIXES, "acme.")

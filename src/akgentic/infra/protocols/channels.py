@@ -5,9 +5,10 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from akgentic.core.utils.serializer import SerializableBaseModel
+from akgentic.infra.class_tags import contains_class_tag
 
 if TYPE_CHECKING:
     from akgentic.core.messages import SentMessage
@@ -91,6 +92,20 @@ class ChannelMessage(SerializableBaseModel):
             "earlier message, so it is no more trustworthy than ``content``."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_class_tags(cls, data: object) -> object:
+        """Refuse metadata that names a class: an unauthenticated sender wrote it.
+
+        Pydantic runs a subclass's "before" validators ahead of its parent's, so this
+        comes before ``SerializableBaseModel`` imports what the data names.
+        """
+        if isinstance(data, dict):
+            for field in ("team_metadata", "binding_metadata"):
+                if contains_class_tag(data.get(field)):
+                    raise ValueError(f"{field} must be plain JSON and may not name a class")
+        return data
 
 
 class ChannelAddress(SerializableBaseModel):

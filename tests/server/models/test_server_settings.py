@@ -20,9 +20,9 @@ class TestServerSettingsDefaults:
     """ServerSettings provides tier-agnostic configuration with defaults."""
 
     def test_default_host(self) -> None:
-        """Default host is 0.0.0.0."""
+        """The server answers this machine only unless told otherwise."""
         settings = ServerSettings()
-        assert settings.host == "0.0.0.0"
+        assert settings.host == "127.0.0.1"
 
     def test_default_port(self) -> None:
         """Default port is 8000."""
@@ -180,6 +180,7 @@ class TestSettingsHierarchy:
             "port",
             "log_level",
             "cors_origins",
+            "allowed_hosts",
             "shutdown_drain_timeout",
             "shutdown_pre_drain_delay",
             "ws_reader_pool_size",
@@ -234,7 +235,7 @@ class TestSettingsHierarchy:
             from fastapi.testclient import TestClient
 
             app = create_app(services, settings)
-            client = TestClient(app)
+            client = TestClient(app, base_url="http://localhost")
 
             resp = client.get("/teams/")
             assert resp.status_code == 200
@@ -323,9 +324,9 @@ class TestCommunitySettingsDefaults:
     def test_inherits_base_fields(self) -> None:
         """CommunitySettings inherits host, port, cors_origins, shutdown fields."""
         settings = CommunitySettings()
-        assert settings.host == "0.0.0.0"
+        assert settings.host == "127.0.0.1"
         assert settings.port == 8000
-        assert settings.cors_origins == ["*"]
+        assert settings.cors_origins == ["http://localhost:4200"]
         assert settings.shutdown_drain_timeout == 30
         assert settings.shutdown_pre_drain_delay == 0
 

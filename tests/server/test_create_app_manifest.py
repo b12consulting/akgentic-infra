@@ -100,11 +100,13 @@ _EXPECTED_ROUTES = [
 # was verified green against the untouched factory with that order, then
 # flipped — and ONLY this constant — under the adjudication.
 _EXPECTED_MIDDLEWARE = [
+    "TrustedHostMiddleware",
     "CORSMiddleware",
     "AdminCatalogMutationLogMiddleware",
 ]
 
 _EXPECTED_MIDDLEWARE_NO_CORS = [
+    "TrustedHostMiddleware",
     "AdminCatalogMutationLogMiddleware",
 ]
 
