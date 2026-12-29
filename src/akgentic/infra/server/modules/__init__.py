@@ -11,5 +11,6 @@ it, everything else after.
 from __future__ import annotations
 
 from akgentic.infra.server.modules.core import CoreModule
+from akgentic.infra.server.modules.library import LibraryModule
 
-__all__ = ["CoreModule"]
+__all__ = ["CoreModule", "LibraryModule"]

@@ -601,7 +601,7 @@ Run it in your own CI: a framework upgrade that reorders the stack then fails yo
 
 - **`name`** — vendor-prefixed kebab-case: `acme-audit`, `contoso-sso`.
 - **State keys** — vendor-prefixed snake_case: `acme_audit_sink`. The framework will never introduce a key with a vendor prefix. A module that owns a collaborator can simply hold it as an instance attribute and let the router it builds in `contribute_routes` close over it — no state slot needed at all.
-- **Routes** — under a vendor prefix (`/acme/...`) unless deliberately overriding. The framework owns `/readiness`, `/teams`, `/workspace`, `/ws`, `/webhook`, `/admin` and `/auth`.
+- **Routes** — under a vendor prefix (`/acme/...`) unless deliberately overriding. The framework owns `/readiness`, `/teams`, `/workspace`, `/library`, `/ws`, `/webhook`, `/admin` and `/auth`.
 - **Settings** — your own `BaseSettings` with your own `env_prefix`, constructed in your bootstrap and passed to the module's `__init__`. Never add client fields to `ServerSettings`.
 - **Services** — the module owns its collaborators. Subclassing `TierServices` is reserved for the case where your routes genuinely want them typed on the services slot; `create_app` accepts any `TierServices` subclass.
 
@@ -656,8 +656,20 @@ The same rule holds for every protocol on the container. `TeamService` is the en
 | `GET`    | `/workspace/{team_id}/tree`     | List workspace files                 |
 | `GET`    | `/workspace/{team_id}/file`     | Read a workspace file                |
 | `POST`   | `/workspace/{team_id}/file`     | Upload a file to workspace           |
+| `GET`    | `/library/skills`               | List the user's skills and the shared ones, without their content |
+| `GET`    | `/library/memories`             | List the user's memories, those an agent deleted included |
+| `POST`   | `/library/skills`               | Create a skill, shared if an administrator asks for it |
+| `POST`   | `/library/memories`             | Create a memory                      |
+| `PUT`    | `/library/skills/{record_id}`   | Update a skill                       |
+| `PUT`    | `/library/memories/{record_id}` | Update a memory                      |
+| `GET`    | `/library/{kind}/{record_id}`   | Get a full record; `kind` is `skills` or `memories` |
+| `DELETE` | `/library/{kind}/{record_id}`   | Delete a record for good             |
+| `GET`    | `/library/{kind}/{record_id}/versions` | List the earlier versions     |
+| `POST`   | `/library/{kind}/{record_id}/restore`  | Restore a version             |
 | `WS`     | `/ws/{team_id}`                 | Real-time event stream               |
 | `POST`   | `/webhook/{channel}`            | Inbound channel webhook              |
+
+The `/library` routes exist only when a library store is registered (`AKGENTIC_LIBRARY_ENABLED`).
 
 Catalog endpoints are mounted under `/catalog/` and provided by `akgentic-catalog`.
 
@@ -1115,7 +1127,7 @@ All settings are loaded from environment variables prefixed with `AKGENTIC_`.
 | `AKGENTIC_DESCRIPTION_MODEL`   | `gpt-6-luna` (`DEFAULT_LLM_MODEL`) | Model of the team-description generator. Empty turns the generator off. |
 | `AKGENTIC_TEAM_DELETE_MODE`    | `hard`        | What deleting a team does to its **record** (`Process`, events, agent states): `hard` purges it, `soft` retires it with status `DELETED`. The workspace trees are the other half — `AKGENTIC_WORKSPACE_DELETE_MODE`. Workers read the same variable. A retired team answers 404 like a purged one. |
 | `AKGENTIC_WORKSPACE_DELETE_MODE` | `hard`      | What deleting a team does to its **workspace trees**: `hard` removes the team's own tree, `soft` keeps every tree on disk. Independent of `AKGENTIC_TEAM_DELETE_MODE` by design: soft record + hard workspace keeps a recoverable record whose files are gone; hard record + soft workspace leaves trees on disk with no record pointing at them, and nothing reclaims them later. |
-| `AKGENTIC_LIBRARY_ENABLED`     | `true`        | Whether agents may use the library of memories and skills. Workers read the same variable. |
+| `AKGENTIC_LIBRARY_ENABLED`     | `true`        | Whether agents may use the library of memories and skills, and whether the `/library` routes exist. Workers read the same variable. |
 
 #### Reaching the server from elsewhere
 

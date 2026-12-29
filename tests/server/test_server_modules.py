@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from akgentic.tool.library import unregister_library_store
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
@@ -37,7 +38,7 @@ from akgentic.infra.server.assembly import (
     RouteSpec,
     build_manifest,
 )
-from akgentic.infra.server.modules import CoreModule
+from akgentic.infra.server.modules import CoreModule, LibraryModule
 from tests.server.test_assembly import _NoopMiddleware
 
 if TYPE_CHECKING:
@@ -73,20 +74,31 @@ class AcmeAuditModule(BaseAppModule):
 
 
 class TestFreshCommunityComposition:
-    """AC 1: one ``CoreModule``, freshly built, independent per call."""
+    """``CoreModule``, then ``LibraryModule`` with a store. Freshly built on each call."""
 
-    def test_returns_one_core_module_built_from_the_arguments(
+    def test_the_core_module_comes_first_built_from_the_arguments(
         self,
         seeded_settings: CommunitySettings,
         community_services: CommunityServices,
     ) -> None:
-        """Exactly one entry, a ``CoreModule``, carrying the passed services."""
-        modules = server_modules(community_services, seeded_settings)
-        assert len(modules) == 1
-        core = modules[0]
+        """``CoreModule`` carries the passed services, and ``LibraryModule`` follows."""
+        core, library = server_modules(community_services, seeded_settings)
+        assert isinstance(library, LibraryModule)
         assert isinstance(core, CoreModule)
         # Built from the passed container, not from a wiring call of its own.
         assert core.team_service is community_services.team_service
+
+    def test_without_a_store_there_is_no_library(
+        self,
+        seeded_settings: CommunitySettings,
+        community_services: CommunityServices,
+    ) -> None:
+        """``CoreModule`` alone, and the page reads the 404 as "no library"."""
+        unregister_library_store()
+        [core] = server_modules(community_services, seeded_settings)
+        assert isinstance(core, CoreModule)
+        client = TestClient(create_app(community_services, seeded_settings))
+        assert client.get("/library/skills").status_code == 404
 
     def test_two_calls_return_independent_lists_and_instances(
         self,
@@ -107,8 +119,8 @@ class TestFreshCommunityComposition:
         """Mutating a returned list cannot poison a later caller's composition."""
         spliced = server_modules(community_services, seeded_settings)
         spliced.append(AcmeAuditModule())
-        assert len(spliced) == 2
-        assert len(server_modules(community_services, seeded_settings)) == 1
+        assert len(spliced) == 3
+        assert len(server_modules(community_services, seeded_settings)) == 2
 
 
 class TestManifestIdentity:

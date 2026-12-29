@@ -23,6 +23,7 @@ from akgentic.infra.server.state_keys import (
     CHANNEL_REGISTRY,
     CONNECTION_MANAGER,
     DRAINING,
+    LIBRARY,
     SERVICES,
     SETTINGS,
     TEAM_SERVICE,
@@ -213,6 +214,7 @@ def test_server_keys_declare_expected_names_and_flags() -> None:
         (CHANNEL_REGISTRY, "channel_registry", True, None),
         (CHANNEL_PARSERS, "channel_parser_registry", True, None),
         (DRAINING, "draining", False, False),
+        (LIBRARY, "library", True, None),
     ]
     for key, name, required, default in expected:
         assert key.name == name
@@ -220,9 +222,9 @@ def test_server_keys_declare_expected_names_and_flags() -> None:
         assert key.default == default
 
 
-def test_server_keys_module_exposes_seven_state_keys() -> None:
+def test_server_keys_module_exposes_eight_state_keys() -> None:
     keys = [v for v in vars(server_keys).values() if isinstance(v, StateKey)]
-    assert len(keys) == 7
+    assert len(keys) == 8
 
 
 # --- AC 9: worker-tier key declaration --------------------------------------

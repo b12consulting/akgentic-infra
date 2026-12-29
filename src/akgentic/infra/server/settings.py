@@ -257,8 +257,9 @@ class ServerSettings(BaseSettings):
     library_enabled: bool = Field(
         default=True,
         description=(
-            "Whether agents may use the library of memories and skills. Workers "
-            "read the same AKGENTIC_LIBRARY_ENABLED variable"
+            "Whether agents may use the library of memories and skills, and whether "
+            "the /library routes exist. Workers read the same "
+            "AKGENTIC_LIBRARY_ENABLED variable"
         ),
     )
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from akgentic.catalog import FRAMEWORK_PREFIXES, allowed_prefixes
+from akgentic.tool.library import unregister_library_store
 from fastapi.testclient import TestClient
 
 from akgentic.infra.server.app import create_app
@@ -63,6 +64,7 @@ class TestTierShapedCompositionThroughCreateApp:
             ],
         )
         manifest = build_manifest(app)
+        unregister_library_store()  # the reference is CoreModule alone
         reference = build_manifest(create_app(community_services, settings))
         assert set(reference.routes) <= set(manifest.routes)
         assert "GET /tier/ping" in manifest.routes

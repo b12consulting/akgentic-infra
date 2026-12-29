@@ -306,6 +306,7 @@ def server_settings(tmp_path: Path) -> CommunitySettings:
         workspaces_root=tmp_path / "workspaces",
         event_store_path=tmp_path / "event_store",
         catalog_path=tmp_path / "catalog",
+        library_path=tmp_path / "library",
     )
 
 
@@ -316,6 +317,7 @@ def seeded_settings(tmp_path: Path) -> CommunitySettings:
         workspaces_root=tmp_path / "workspaces",
         event_store_path=tmp_path / "event_store",
         catalog_path=tmp_path / "catalog",
+        library_path=tmp_path / "library",
     )
     _seed_catalog(settings.catalog_path)
     return settings
