@@ -25,6 +25,7 @@ from akgentic.tool.library import (
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection, Request
 
@@ -38,7 +39,7 @@ from akgentic.infra.server.assembly import (
 from akgentic.infra.server.auth import RequestUser, get_request_user
 from akgentic.infra.server.deps import CommunityServices
 from akgentic.infra.server.middleware.require_auth import RequireAuthMiddleware
-from akgentic.infra.server.routes.library import _MAX_IMPORT_SIZE, _read_file
+from akgentic.infra.server.routes.library import _MAX_IMPORT_SIZE, _read_file, import_skills
 from akgentic.infra.server.settings import CommunitySettings
 from akgentic.infra.server.state_keys import LIBRARY
 
@@ -469,6 +470,16 @@ def test_an_invalid_file_is_refused_as_a_whole(client: TestClient, file: bytes) 
         "each with a name, a description, a content and a scope_id."
     }
     assert client.get("/library/skills").json() == []
+
+
+def test_a_repeated_key_is_one_error(app: FastAPI) -> None:
+    """One error per repetition takes 700 MB for a file of 5 MB."""
+    file = b'[{"a": 0' + b', "a": 0' * 1000 + b"}]"
+    caller = Caller(author=Author(user_id="alice"))
+    with pytest.raises(HTTPException) as refused:
+        import_skills(LIBRARY.require(app), caller, file)
+    assert isinstance(refused.value.__cause__, ValidationError)
+    assert refused.value.__cause__.error_count() == 5
 
 
 def test_a_file_has_a_maximum_size(client: TestClient) -> None:

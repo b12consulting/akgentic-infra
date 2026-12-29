@@ -8,6 +8,7 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import FailFast, TypeAdapter, ValidationError
+from pydantic_core import from_json
 
 from akgentic.infra.server.auth import RequestUser, get_request_user
 from akgentic.infra.server.models import (
@@ -206,8 +207,9 @@ def import_skills(
 ) -> SkillImportResponse:
     """Create the skills of an exported file. Nothing is ever replaced."""
     try:
-        entries = _SKILL_FILE.validate_json(file)
-    except ValidationError as error:
+        # Not ``validate_json``: a key repeated in 5 MB takes it 700 MB, and blocks the server.
+        entries = _SKILL_FILE.validate_python(from_json(file))
+    except ValueError as error:
         detail = (
             "The file must be a JSON list of skills, "
             "each with a name, a description, a content and a scope_id."
