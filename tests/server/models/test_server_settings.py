@@ -191,6 +191,7 @@ class TestSettingsHierarchy:
             "description_model",
             "team_delete_mode",
             "workspace_delete_mode",
+            "library_enabled",
         }
         assert server_fields == expected, (
             f"ServerSettings fields mismatch: got {server_fields}, expected {expected}"
@@ -205,6 +206,7 @@ class TestSettingsHierarchy:
         assert "workspaces_root" in community_own_fields
         assert "event_store_path" in community_own_fields
         assert "catalog_path" in community_own_fields
+        assert "library_path" in community_own_fields
 
     def test_community_settings_no_literal_fields(self) -> None:
         """No Literal['yaml'] fields on either settings class."""
@@ -615,6 +617,21 @@ class TestServerSettingsChannels:
     def test_community_settings_inherits_channels(self) -> None:
         """The field is tier-agnostic — it lives on ServerSettings."""
         assert "channels" in CommunitySettings.model_fields
+
+
+class TestLibrarySettings:
+    """The switch is on every tier's server, the path on the community tier only."""
+
+    def test_defaults(self) -> None:
+        assert ServerSettings().library_enabled is True
+        assert CommunitySettings().library_path == Path("data/library")
+
+    def test_read_from_the_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("AKGENTIC_LIBRARY_ENABLED", "false")
+        monkeypatch.setenv("AKGENTIC_LIBRARY_PATH", "/srv/library")
+        settings = CommunitySettings()
+        assert settings.library_enabled is False
+        assert settings.library_path == Path("/srv/library")
 
 
 class TestDeleteModeSettings:

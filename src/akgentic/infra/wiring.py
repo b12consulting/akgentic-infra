@@ -31,6 +31,11 @@ from akgentic.infra.server.settings import CommunitySettings
 from akgentic.team.manager import TeamManager
 from akgentic.team.models import TeamStatus
 from akgentic.team.ports import EventStore, NullServiceRegistry
+from akgentic.tool.library import (
+    LibraryStore,
+    register_library_store,
+    unregister_library_store,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +47,7 @@ def wire_community(
     event_store: EventStore | None = None,
     catalog_repository: EntryRepository | None = None,
     channel_registry: ChannelRegistry | None = None,
+    library_store: LibraryStore | None = None,
     telemetry_subscriber: EventSubscriber | None = None,
 ) -> CommunityServices:
     """Assemble community-tier services for single-process deployment.
@@ -63,6 +69,9 @@ def wire_community(
     describe passes it instead; an override wins over the setting for that
     store only.
 
+    The library of memories and skills is not on the container: its store is
+    registered for the whole process, or none is with ``library_enabled`` off.
+
     Args:
         settings: Community-tier configuration
         team_access_policy: Per-team authorization rule. Defaults to the
@@ -72,6 +81,8 @@ def wire_community(
         catalog_repository: Catalog repository to use instead of the one
             ``settings.persistence_backend`` selects.
         channel_registry: Channel registry to use instead of the one
+            ``settings.persistence_backend`` selects.
+        library_store: Library store to use instead of the one
             ``settings.persistence_backend`` selects.
         telemetry_subscriber: Subscriber instance to install in the telemetry
             slot, the first shared subscriber, instead of the stock
@@ -103,7 +114,9 @@ def wire_community(
         event_store=event_store,
         catalog_repository=catalog_repository,
         channel_registry=channel_registry,
+        library_store=library_store,
     )
+    _register_library(settings, stores.library_store)
     event_store = stores.event_store
     channel_registry = stores.channel_registry
     catalog = Catalog(repository=stores.catalog_repository)
@@ -173,6 +186,14 @@ def wire_community(
     )
     services.team_service = team_service
     return services
+
+
+def _register_library(settings: CommunitySettings, store: LibraryStore) -> None:
+    """Set the process's store, or forget an earlier one when the library is off."""
+    if settings.library_enabled:
+        register_library_store(store)
+    else:
+        unregister_library_store()
 
 
 def _warn_when_open(settings: CommunitySettings) -> None:

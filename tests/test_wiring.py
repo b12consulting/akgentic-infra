@@ -14,6 +14,8 @@ from akgentic.team.manager import TeamManager
 from akgentic.team.models import DeleteMode, Process, TeamStatus
 from akgentic.team.ports import NullServiceRegistry, ServiceRegistry
 from akgentic.team.repositories.yaml import YamlEventStore
+from akgentic.tool.library import get_library_store
+from akgentic.tool.library.backends.yaml import YamlLibraryStore
 
 from akgentic.infra.adapters.community.local_event_stream import LocalEventStream
 from akgentic.infra.adapters.community.local_placement import LocalPlacement
@@ -251,6 +253,31 @@ class TestWireCommunityRuntimeCacheEviction:
         assert services.team_service is not None
         assert evictors[0]._runtime_cache is services.runtime_cache
         assert evictors[0]._runtime_cache is services.team_service._cache
+
+
+class TestWireCommunityLibrary:
+    """The library's store is registered for the process, or forgotten when it is off."""
+
+    def test_the_configured_store_is_registered(
+        self, server_settings: CommunitySettings, tmp_path: Path
+    ) -> None:
+        settings = server_settings.model_copy(update={"library_path": tmp_path / "library"})
+        services = wire_community(settings)
+        services.actor_system.shutdown(timeout=5)
+        store = get_library_store()
+        assert isinstance(store, YamlLibraryStore)
+        assert store._root == tmp_path / "library"
+
+    def test_switching_it_off_forgets_an_earlier_store(
+        self, server_settings: CommunitySettings, tmp_path: Path
+    ) -> None:
+        injected = YamlLibraryStore(tmp_path / "library")
+        wire_community(server_settings, library_store=injected).actor_system.shutdown(timeout=5)
+        assert get_library_store() is injected
+
+        off = server_settings.model_copy(update={"library_enabled": False})
+        wire_community(off).actor_system.shutdown(timeout=5)
+        assert get_library_store() is None
 
 
 class TestWireCommunityTeamService:

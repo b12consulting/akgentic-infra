@@ -21,6 +21,7 @@ from akgentic.infra.server.routes.ws import ConnectionManager
 from akgentic.infra.server.services.team_service import TeamService
 from akgentic.infra.server.settings import ServerSettings
 from akgentic.infra.utils import StateKey
+from akgentic.tool.library import Library
 
 DRAINING: StateKey[bool] = StateKey("draining", default=False)
 
@@ -32,3 +33,4 @@ CHANNEL_REGISTRY: StateKey[ChannelRegistry] = StateKey("channel_registry", requi
 CHANNEL_PARSERS: StateKey[ChannelParserRegistry] = StateKey(
     "channel_parser_registry", required=True
 )
+LIBRARY: StateKey[Library] = StateKey("library", required=True)

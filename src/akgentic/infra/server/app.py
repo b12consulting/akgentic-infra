@@ -36,8 +36,9 @@ from akgentic.infra.protocols.authz import TeamAccessPolicy
 from akgentic.infra.server.assembly import AppModule, build_app
 from akgentic.infra.server.deps import TierServices
 from akgentic.infra.server.logging_config import configure_logging
-from akgentic.infra.server.modules import CoreModule
+from akgentic.infra.server.modules import CoreModule, LibraryModule
 from akgentic.infra.server.settings import CommunitySettings, ServerSettings
+from akgentic.tool.library import get_library_store
 
 logger = logging.getLogger(__name__)
 
@@ -83,9 +84,14 @@ def server_modules(services: TierServices, settings: ServerSettings) -> list[App
         settings: Server settings the composition is built against.
 
     Returns:
-        The community composition — ``CoreModule`` alone.
+        The community composition: ``CoreModule``, then ``LibraryModule`` when a
+        library store is registered.
     """
-    return [CoreModule(services=services, settings=settings)]
+    modules: list[AppModule] = [CoreModule(services=services, settings=settings)]
+    store = get_library_store()
+    if store is not None:
+        modules.append(LibraryModule(store))
+    return modules
 
 
 def create_app(

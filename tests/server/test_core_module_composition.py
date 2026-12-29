@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from akgentic.tool.library import unregister_library_store
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -100,6 +101,7 @@ class TestDepartmentShapedComposition:
         """(a) full community surface served; (c) tier route + middleware present."""
         app = _compose(seeded_settings, community_services, FakeTierModule())
         manifest = build_manifest(app)
+        unregister_library_store()  # the reference is CoreModule alone
         reference = build_manifest(create_app(community_services, seeded_settings))
         assert set(reference.routes) <= set(manifest.routes)
         assert "GET /tier/ping" in manifest.routes
@@ -130,5 +132,6 @@ class TestDepartmentShapedComposition:
     ) -> None:
         """(d) the CoreModule-ONLY composition is manifest-identical to create_app's app."""
         composed = _compose(seeded_settings, community_services)
+        unregister_library_store()  # the reference is CoreModule alone
         reference = create_app(community_services, seeded_settings)
         assert build_manifest(composed) == build_manifest(reference)

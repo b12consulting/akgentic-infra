@@ -11,6 +11,7 @@ import pytest
 import yaml
 from akgentic.catalog import ENV_VAR as CATALOG_PREFIXES_ENV_VAR
 from akgentic.catalog import reset_allowed_prefixes
+from akgentic.tool.library import unregister_library_store
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -285,6 +286,19 @@ def _isolate_persistence_backend(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_library(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Clear the library's variables, and the store that wiring sets for the whole process."""
+    for name in (
+        "AKGENTIC_LIBRARY_ENABLED",
+        "AKGENTIC_LIBRARY_PATH",
+        "AKGENTIC_WORKER_LIBRARY_ENABLED",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    yield
+    unregister_library_store()
+
+
 @pytest.fixture()
 def server_settings(tmp_path: Path) -> CommunitySettings:
     """Server settings with tmp_path-based workspaces."""
@@ -292,6 +306,7 @@ def server_settings(tmp_path: Path) -> CommunitySettings:
         workspaces_root=tmp_path / "workspaces",
         event_store_path=tmp_path / "event_store",
         catalog_path=tmp_path / "catalog",
+        library_path=tmp_path / "library",
     )
 
 
@@ -302,6 +317,7 @@ def seeded_settings(tmp_path: Path) -> CommunitySettings:
         workspaces_root=tmp_path / "workspaces",
         event_store_path=tmp_path / "event_store",
         catalog_path=tmp_path / "catalog",
+        library_path=tmp_path / "library",
     )
     _seed_catalog(settings.catalog_path)
     return settings

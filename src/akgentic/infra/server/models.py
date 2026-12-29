@@ -6,7 +6,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from akgentic.tool.library import MetadataValue
 
 # The cap a user's description is held to, measured after trimming. The store
 # writes what it is handed, so this is the only place the limit is enforced.
@@ -346,3 +348,127 @@ class WorkspaceFileUploadResponse(BaseModel):
 
     path: str = Field(description="Destination file path")
     size: int = Field(description="File size in bytes")
+
+
+# --- Library models ---
+
+
+class _LibraryBody(BaseModel):
+    """An unknown field is refused, so that a misspelt condition is never lost."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# Never the library's own ``Scope`` in a body: it imports the class a ``__model__`` key names.
+class LibraryScope(_LibraryBody):
+    """Where a record applies. An empty field is no condition."""
+
+    scope_id: str
+    metadata: list[MetadataValue]
+
+
+class SkillRequest(_LibraryBody):
+    """What a user writes in a skill."""
+
+    name: str
+    description: str
+    content: str
+    scope: LibraryScope
+
+
+class CreateSkillRequest(SkillRequest):
+    """Request body for POST /library/skills."""
+
+    shared: bool = False
+
+
+class UpdateSkillRequest(SkillRequest):
+    """Request body for PUT /library/skills/{record_id}."""
+
+    expected_version: int
+
+
+class MemoryRequest(_LibraryBody):
+    """Request body for POST /library/memories."""
+
+    text: str
+    tag: str | None
+    scope: LibraryScope
+
+
+class UpdateMemoryRequest(MemoryRequest):
+    """Request body for PUT /library/memories/{record_id}."""
+
+    expected_version: int
+
+
+class RestoreRequest(_LibraryBody):
+    """Request body for POST /library/{kind}/{record_id}/restore."""
+
+    version: int
+    expected_version: int
+
+
+class LibraryAuthor(BaseModel):
+    """Who wrote a version. ``agent`` is null for a person."""
+
+    user_id: str
+    team_id: uuid.UUID | None
+    agent: str | None
+
+
+class LibraryRecordResponse(BaseModel):
+    """What the answers for skills and memories have in common."""
+
+    id: uuid.UUID
+    owner: str
+    scope: LibraryScope
+    author: LibraryAuthor
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class MemoryResponse(LibraryRecordResponse):
+    """A memory. ``deleted_at`` is set when an agent deleted it."""
+
+    text: str
+    tag: str | None
+    deleted_at: datetime | None
+
+
+class SkillSummaryResponse(LibraryRecordResponse):
+    """A skill without its content."""
+
+    name: str
+    description: str
+    based_on: int | None
+
+
+class SkillResponse(SkillSummaryResponse):
+    """A full skill."""
+
+    content: str
+
+
+class SkillFileEntry(_LibraryBody):
+    """One skill of an exported file."""
+
+    name: str
+    description: str
+    content: str
+    scope_id: str
+
+
+class SkippedSkill(BaseModel):
+    """A skill of the file that was not created. ``reason`` is shown to the user."""
+
+    name: str
+    reason: str
+
+
+class SkillImportResponse(BaseModel):
+    """Response body for POST /library/skills/import, in the order of the file."""
+
+    imported: list[str]
+    skipped: list[SkippedSkill]
