@@ -40,6 +40,7 @@ graph TB
         LP["LocalPlacement<br/>&lt;PlacementStrategy&gt;"]
         LWH["LocalWorkerHandle<br/>&lt;WorkerHandle&gt;"]
         LRC["LocalRuntimeCache<br/>&lt;RuntimeCache&gt;"]
+        LTH["LocalTeamHandle<br/>&lt;TeamHandle&gt;"]
         TM[TeamManager]
         AS[ActorSystem]
         YE[YamlEventStore]
@@ -67,7 +68,9 @@ graph TB
     API -->|WS: read stream| LES
     SVC --> LP
     SVC --> LWH
-    SVC --> LRC
+    SVC -->|send / send_to / human input| LRC
+    LRC -->|get| LTH
+    LTH -->|via TeamRuntime| AS
     LP --> TM
     LWH --> TM
     TM --> AS
@@ -108,6 +111,8 @@ graph TB
         HM["RedisHealthMonitor<br/>&lt;HealthMonitor&gt;"]
         RP["MarkStoppedRecovery<br/>&lt;RecoveryPolicy&gt;"]
         RWH["HttpWorkerHandle<br/>&lt;WorkerHandle&gt;"]
+        RTC_S["HttpRuntimeCache<br/>&lt;RuntimeCache&gt;"]
+        HTH["HttpTeamHandle<br/>&lt;TeamHandle&gt;"]
         RES_R["RedisEventStream<br/>&lt;EventStream&gt;"]
         CAT[Catalog API<br/>MongoDB backend]
     end
@@ -115,6 +120,8 @@ graph TB
     subgraph "Worker 1"
         W1_API[FastAPI Worker]
         W1_LWH["LocalWorkerHandle<br/>&lt;WorkerHandle&gt;"]
+        W1_LRC["LocalRuntimeCache<br/>&lt;RuntimeCache&gt;"]
+        W1_LTH["LocalTeamHandle<br/>&lt;TeamHandle&gt;"]
         W1_TM[TeamManager]
         W1_AS[ActorSystem]
         W1_HB[Heartbeat Loop]
@@ -141,15 +148,21 @@ graph TB
     SRV -->|WS: subscribe| RES_R
     SVC_S -->|create| PS_SRV
     SVC_S -->|stop / delete / resume / get| RWH
+    SVC_S -->|send / send_to / human input| RTC_S
+    RTC_S -->|get| HTH
     HM -->|expired workers| RP
 
     %% Server → Worker
     PS_SRV -->|POST /teams create| W1_API
     RWH -->|HTTP proxy| W1_API
+    HTH -->|POST send / human-input| W1_API
 
     %% Worker-internal wiring
     W1_API -->|stop / delete / resume| W1_LWH
     W1_API -->|create| W1_TM
+    W1_API -->|send / send_to / human input| W1_LRC
+    W1_LRC -->|get| W1_LTH
+    W1_LTH -->|via TeamRuntime| W1_AS
     W1_LWH --> W1_TM
     W1_TM --> W1_AS
     W1_AS --> W1_PS
@@ -165,6 +178,7 @@ graph TB
     W1_RES -->|XADD| REDIS
     PS_SRV -->|find worker| REDIS
     RWH -->|locate team| REDIS
+    HTH -->|locate team| REDIS
     HM -->|check heartbeat| REDIS
     W1_HB -->|heartbeat TTL| REDIS
 
@@ -193,6 +207,8 @@ graph TB
         CAT[Catalog API<br/>MongoDB backend]
         PS_SRV["DaprPlacement · LabelMatch / Weighted / ZoneAware<br/>&lt;PlacementStrategy&gt;"]
         RWH_E["DaprWorkerHandle<br/>&lt;WorkerHandle&gt;"]
+        RTC_E["RemoteRuntimeCache<br/>&lt;RuntimeCache&gt;"]
+        RTH_E["RemoteTeamHandle<br/>&lt;TeamHandle&gt;"]
         DSR[DaprStateServiceRegistry]
         HM_E["DaprHealthMonitor<br/>&lt;HealthMonitor&gt;"]
         RP_E["AutoRestoreRecovery<br/>&lt;RecoveryPolicy&gt;"]
@@ -202,6 +218,8 @@ graph TB
 
     subgraph "Worker Pod 1"
         W1_API[FastAPI Worker]
+        W1_LRC["LocalRuntimeCache<br/>&lt;RuntimeCache&gt;"]
+        W1_LTH["LocalTeamHandle<br/>&lt;TeamHandle&gt;"]
         W1_TM[TeamManager]
         W1_AS[ActorSystem]
         W1_PS["PersistenceSubscriber<br/>&lt;EventSubscriber&gt;"]
@@ -233,6 +251,10 @@ graph TB
     SRV --> CAT
     SVC_E -->|create| PS_SRV
     SVC_E -->|stop / delete / resume / get| RWH_E
+    SVC_E -->|send / send_to / human input| RTC_E
+    RTC_E -->|get| RTH_E
+    RTH_E -->|locate team| DSR
+    RTH_E -->|direct HTTP to the team's worker| W1_API
     PS_SRV --> DSR
     DSR --> SRV_DAPR
     RWH_E --> SRV_DAPR
@@ -247,6 +269,9 @@ graph TB
     W1_DAPR --> W1_API
     WN_DAPR --> WN_API
     W1_API --> W1_TM
+    W1_API -->|send / send_to / human input| W1_LRC
+    W1_LRC -->|get| W1_LTH
+    W1_LTH -->|via TeamRuntime| W1_AS
     W1_TM --> W1_AS
     W1_AS --> W1_PS
     W1_AS --> W1_DSS
